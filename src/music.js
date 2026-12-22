@@ -1,11 +1,20 @@
 // "Forget Me Not" by Kistol, CC0. See CREDITS.md for the source recording.
-// The former synthesized score has been removed. Music loads only after the
-// player starts the game, and the separate level control can turn it off.
+// Optional user-supplied, legally licensed tracks can be added via
+// /assets/music/manifest.json (see public/assets/music/README.md).
+// Music loads only after the player starts the game, and volume controls can turn it off.
 
 export const PIANO_TRACK_URL = '/assets/music/forget-me-not-loop.ogg';
+export const MUSIC_MANIFEST_URL = '/assets/music/manifest.json';
 export const DEFAULT_MUSIC_VOLUME = 0.4;
 const MAX_PIANO_GAIN = 0.22;
 const clamp = (value, low = 0, high = 1) => Math.min(high, Math.max(low, value));
+
+export const DEFAULT_TRACK = Object.freeze({
+  id: 'forget-me-not',
+  title: 'Forget Me Not',
+  url: PIANO_TRACK_URL,
+  moods: Object.freeze(['all']),
+});
 
 function stormStrength(weather) {
   if (typeof weather === 'number') return clamp(weather);
@@ -21,6 +30,50 @@ function stormStrength(weather) {
   return 0;
 }
 
+/** Validate and normalize a manifest payload into safe playable track entries. */
+export function parseMusicManifest(payload) {
+  const list = Array.isArray(payload) ? payload
+    : payload && Array.isArray(payload.tracks) ? payload.tracks : [];
+  const normalized = [];
+  for (let i = 0; i < list.length; i += 1) {
+    const item = list[i];
+    if (!item || typeof item !== 'object') continue;
+    const rawUrl = typeof item.url === 'string' ? item.url.trim()
+      : typeof item.file === 'string' ? `/assets/music/${item.file.trim().replace(/^\/+/, '')}` : '';
+    if (!rawUrl || !/^(?:\/|\.{1,2}\/|https?:\/\/)/i.test(rawUrl)) continue;
+    const moods = Array.isArray(item.moods)
+      ? item.moods.map((m) => String(m).toLowerCase().trim()).filter(Boolean)
+      : ['all'];
+    const gain = Number(item.gain);
+    normalized.push(Object.freeze({
+      id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `track-${i + 1}`,
+      title: typeof item.title === 'string' && item.title.trim() ? item.title.trim() : `Track ${i + 1}`,
+      url: rawUrl,
+      moods: Object.freeze(moods.length ? moods : ['all']),
+      gain: Number.isFinite(gain) ? clamp(gain, 0, 1.5) : 1,
+    }));
+  }
+  return normalized.length ? normalized : [DEFAULT_TRACK];
+}
+
+/** Choose matching tracks for the active weather/time/interior mood. */
+export function pickPlaylistForMood(tracks, { weather = 'mist', indoors = false, night = false } = {}) {
+  const source = Array.isArray(tracks) && tracks.length ? tracks : [DEFAULT_TRACK];
+  const tags = [];
+  if (indoors) tags.push('indoors');
+  if (night) tags.push('night');
+  const name = typeof weather === 'string' ? weather.toLowerCase() : '';
+  if (/storm|squall|thunder/.test(name)) tags.push('storm');
+  else if (/rain|shower/.test(name)) tags.push('rain');
+  else if (/mist|fog|overcast/.test(name)) tags.push('mist');
+  else tags.push('clear');
+
+  const exact = source.filter((track) => track.moods?.some((mood) => tags.includes(mood)));
+  if (exact.length) return exact;
+  const fallback = source.filter((track) => !track.moods?.length || track.moods.includes('all'));
+  return fallback.length ? fallback : source;
+}
+
 /** Music remains beneath the weather and is reduced while a panel is open. */
 export function selectMusicPlan({ weather = 'mist', indoors = false, dialogue = false } = {}) {
   const storm = stormStrength(weather);
@@ -30,25 +83,91 @@ export function selectMusicPlan({ weather = 'mist', indoors = false, dialogue = 
   });
 }
 
-export function musicTargetVolume(volume, muted, plan) {
-  return muted ? 0 : clamp(MAX_PIANO_GAIN * clamp(volume) * plan.level);
+export function musicTargetVolume(volume, muted, plan, trackGain = 1) {
+  return muted ? 0 : clamp(MAX_PIANO_GAIN * clamp(volume) * plan.level * clamp(trackGain, 0, 1.5));
 }
 
-export function createMusic() {
+export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
   let track = null;
   let started = false;
   let muted = false;
   let volume = DEFAULT_MUSIC_VOLUME;
   let currentLevel = 0;
   let inputs = {};
+  let playlist = [DEFAULT_TRACK];
+  let trackIndex = 0;
+  let activeTrack = DEFAULT_TRACK;
+  let manifestLoaded = false;
+  let manifestPromise = null;
+
+  function selectTrack(index, autoPlay = false) {
+    if (!playlist.length) return null;
+    trackIndex = ((index % playlist.length) + playlist.length) % playlist.length;
+    activeTrack = playlist[trackIndex];
+    if (!track) return activeTrack;
+    const targetSrc = activeTrack.url;
+    if (track.src !== targetSrc && track.getAttribute?.('src') !== targetSrc) {
+      track.src = targetSrc;
+      track.load?.();
+    }
+    track.loop = playlist.length === 1;
+    if (autoPlay && started && !muted && volume > 0) {
+      try {
+        Promise.resolve(track.play()).catch(() => {});
+      } catch { /* Autoplay blocked or unsupported. */ }
+    }
+    return activeTrack;
+  }
+
+  function nextTrack() {
+    if (playlist.length <= 1) return activeTrack;
+    const candidates = pickPlaylistForMood(playlist, inputs);
+    const currentInCandidates = candidates.findIndex((item) => item.id === activeTrack.id);
+    const chosen = candidates[(currentInCandidates + 1) % candidates.length];
+    const nextIdx = playlist.findIndex((item) => item.id === chosen.id);
+    return selectTrack(nextIdx >= 0 ? nextIdx : trackIndex + 1, true);
+  }
+
+  function ensureManifest() {
+    if (manifestLoaded || manifestPromise || typeof globalThis.fetch !== 'function' || !manifestUrl) {
+      return manifestPromise ?? Promise.resolve(playlist);
+    }
+    manifestPromise = Promise.resolve()
+      .then(() => globalThis.fetch(manifestUrl))
+      .then((res) => {
+        if (!res || !res.ok) throw new Error('Manifest unavailable');
+        return res.json();
+      })
+      .then((json) => {
+        manifestLoaded = true;
+        playlist = parseMusicManifest(json);
+        if (track) {
+          track.loop = playlist.length === 1;
+          const matching = pickPlaylistForMood(playlist, inputs);
+          if (matching.length && !matching.some((item) => item.id === activeTrack.id)) {
+            const idx = playlist.findIndex((item) => item.id === matching[0].id);
+            selectTrack(idx >= 0 ? idx : 0, started && !muted && volume > 0);
+          }
+        }
+        return playlist;
+      })
+      .catch(() => {
+        manifestLoaded = true;
+        return playlist;
+      });
+    return manifestPromise;
+  }
 
   function ensureTrack() {
     if (track) return track;
     if (typeof globalThis.Audio !== 'function') return null;
-    track = new globalThis.Audio(PIANO_TRACK_URL);
-    track.loop = true;
+    track = new globalThis.Audio(activeTrack.url);
+    track.loop = playlist.length === 1;
     track.preload = 'none';
     track.volume = 0;
+    track.addEventListener?.('ended', () => {
+      if (playlist.length > 1) nextTrack();
+    });
     if (typeof document !== 'undefined') {
       track.id = 'background-piano';
       track.hidden = true;
@@ -73,7 +192,7 @@ export function createMusic() {
     inputs = options && typeof options === 'object' ? options : {};
     const plan = selectMusicPlan(inputs);
     if (!track) return plan;
-    const target = musicTargetVolume(volume, muted, plan);
+    const target = musicTargetVolume(volume, muted, plan, activeTrack.gain ?? 1);
     if (target === 0) {
       currentLevel = 0;
     } else {
@@ -86,6 +205,7 @@ export function createMusic() {
 
   function start() {
     started = true;
+    void ensureManifest();
     return playIfAudible();
   }
 
@@ -113,6 +233,16 @@ export function createMusic() {
     }
   }
 
+  function getTrackInfo() {
+    return Object.freeze({
+      id: activeTrack.id,
+      title: activeTrack.title,
+      url: activeTrack.url,
+      index: trackIndex,
+      count: playlist.length,
+    });
+  }
+
   function dispose() {
     started = false;
     if (track) {
@@ -126,5 +256,5 @@ export function createMusic() {
     return Promise.resolve();
   }
 
-  return { start, update, setMuted, setVolume, dispose };
+  return { start, update, nextTrack, getTrackInfo, setMuted, setVolume, dispose };
 }

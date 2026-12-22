@@ -27,6 +27,7 @@ import { createRainEffects } from './rainEffects.js';
 import { addWetWindows } from './wetWindows.js';
 import { createAudio } from './audio.js';
 import { createMusic, DEFAULT_MUSIC_VOLUME } from './music.js';
+import { createAmbienceScore, DEFAULT_SCORE_VOLUME, AMBIENCE_MODES } from './ambienceScore.js';
 import { createDroneView } from './droneView.js';
 import { createCinematicCapture } from './cinematicCapture.js';
 import { createShowcaseRecording } from './showcaseRecording.js';
@@ -199,6 +200,7 @@ const fauna = createFauna(scene, world.terrainHeight, {
 });
 const sound = createAudio();
 const music = createMusic();
+const ambienceScore = createAmbienceScore();
 let ambientTraffic = null;
 let residents = null;
 
@@ -407,24 +409,41 @@ weatherSelect.value = ['auto', 'clear', 'mist', 'rain', 'storm'].includes(queryW
 timeSelect.value = ['auto', 'dawn', 'noon', 'dusk', 'night'].includes(queryTime)
   ? queryTime : ['auto', 'dawn', 'noon', 'dusk', 'night'].includes(settings.time)
     ? settings.time : 'auto';
+const ambienceSelect = $('ambience-select');
+const scoreSlider = $('score-volume');
 const musicSlider = $('music-volume');
 const seaSlider = $('sea-volume');
+ambienceSelect.value = AMBIENCE_MODES.includes(settings.ambience) ? settings.ambience : 'noir';
+scoreSlider.value = Number.isFinite(Number(settings.score)) ? clamp(Number(settings.score), 0, 100)
+  : DEFAULT_SCORE_VOLUME * 100;
 musicSlider.value = Number.isFinite(Number(settings.music)) ? clamp(Number(settings.music), 0, 100)
   : DEFAULT_MUSIC_VOLUME * 100;
 seaSlider.value = Number.isFinite(Number(settings.sea)) ? clamp(Number(settings.sea), 0, 100) : 100;
 function storeSettings() {
   try { localStorage.setItem(settingsKey, JSON.stringify({
     weather: weatherSelect.value, time: timeSelect.value,
+    ambience: ambienceSelect.value, score: Number(scoreSlider.value),
     music: Number(musicSlider.value), sea: Number(seaSlider.value),
   })); } catch { /* storage may be disabled */ }
 }
 function syncSettings() {
+  $('score-value').textContent = `${scoreSlider.value}%`;
   $('music-value').textContent = `${musicSlider.value}%`;
   $('sea-value').textContent = `${seaSlider.value}%`;
+  const silent = muted || nativeAudioPaused || graphicsLost;
+  ambienceScore.setMode(ambienceSelect.value);
+  ambienceScore.setVolume(Number(scoreSlider.value) / 100);
+  ambienceScore.setMuted(silent);
   music.setVolume(Number(musicSlider.value) / 100);
+  music.setMuted(silent || ambienceSelect.value === 'off');
   sound.setSeaVolume(Number(seaSlider.value) / 100);
   storeSettings();
 }
+ambienceSelect.addEventListener('change', () => {
+  syncSettings();
+  showToast(ambienceSelect.selectedOptions[0].textContent.toUpperCase());
+});
+scoreSlider.addEventListener('input', syncSettings);
 musicSlider.addEventListener('input', syncSettings);
 seaSlider.addEventListener('input', syncSettings);
 weatherSelect.addEventListener('change', () => {
@@ -493,6 +512,7 @@ function closeMenu() {
   if (!started) {
     started = true;
     sound.start();
+    void ambienceScore.start();
     void music.start();
     $('hud').hidden = false;
   }
@@ -1923,7 +1943,8 @@ window.addEventListener('resize', () => {
 function applyGameAudioMute() {
   const silent = muted || nativeAudioPaused || graphicsLost;
   sound.setMuted(silent);
-  music.setMuted(silent);
+  ambienceScore.setMuted(silent);
+  music.setMuted(silent || ambienceSelect.value === 'off');
   combat.setMuted(silent);
   hitAudio.setMuted(silent);
 }
@@ -1969,7 +1990,7 @@ if (nativeAndroid) {
       applyGameAudioMute();
       voiceChat.setDeafened(nativeVoiceWasDeafened);
       void voiceChat.unlockAudio();
-      if (started) { void sound.start(); void music.start(); }
+      if (started) { void sound.start(); void ambienceScore.start(); void music.start(); }
       document.body.dataset.nativeAppState = 'active';
     },
     onBack(action) {
@@ -2330,12 +2351,27 @@ function frame(now) {
     driving.active ? Math.min(1, Math.abs(driving.active.speed) / 14)
       : passingCar ? Math.min(1, Math.abs(passingCar.speed) / 10) : 0,
     driving.active ? 1 : passingCar ? Math.max(0, 1 - passingCar.distance / 72) * 0.55 : 0);
+  const currentSiteId = world.isLake(camera.position.x, camera.position.z, 32)
+    ? 'lake' : near.site?.id || 'shore';
   sound.update(dt, { wind: clamp(climate.windSpeed / 20, 0, 1),
     rain: climate.rain, storm: weather === 'storm' ? 1 : 0.2 * climate.rain },
-  { id: world.isLake(camera.position.x, camera.position.z, 32)
-    ? 'lake' : near.site?.id || 'shore', indoors: sheltered });
+  { id: currentSiteId, indoors: sheltered });
   if (faunaCue.birdCalls) sound.playBirdCall(faunaCue.nearestBirdDistance);
-  music.update(dt, { weather, indoors: sheltered, dialogue: menuOpen || mapOpen });
+  ambienceScore.update(dt, {
+    weather: { rain: climate.rain, storm: weather === 'storm' ? 1 : 0.2 * climate.rain },
+    location: currentSiteId,
+    night: climate.night,
+    twilight: climate.twilight,
+    cloudCover: climate.cloudCover,
+    indoors: sheltered,
+    dialogue: menuOpen || mapOpen,
+  });
+  music.update(dt, {
+    weather,
+    indoors: sheltered,
+    night: climate.night > 0.45,
+    dialogue: menuOpen || mapOpen,
+  });
 
   $('weather-label').textContent = `${weather.toUpperCase()} · ${climate.timeLabel} · ${Math.round(climate.windSpeed)} M/S`;
   const placeName = near.distance < 55 ? near.site.name.toUpperCase() : 'ISLAND WILDS';

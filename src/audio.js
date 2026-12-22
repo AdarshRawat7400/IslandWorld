@@ -133,6 +133,8 @@ export function createAudio() {
   let seaVolume = DEFAULT_SEA_VOLUME;
   let elapsed = 0;
   let nextCreakAt = 27;
+  let nextFoghornAt = 36;
+  let nextBuoyAt = 52;
   let lastControlTime = -Infinity;
   let currentWeather = 'mist';
   let currentLocation = 'shore';
@@ -279,9 +281,19 @@ export function createAudio() {
       ? (0.014 + effort * 0.012) * clamp(vehicleEngine.proximity) : 0, 0.18);
     engineLow.frequency.setTargetAtTime(40 + effort * 72, now, 0.12);
     engineHigh.frequency.setTargetAtTime(81 + effort * 144, now, 0.12);
-    if (elapsed > nextCreakAt && readLocation(currentLocation).inside) {
+    const place = readLocation(currentLocation);
+    const conditions = readWeather(currentWeather);
+    if (elapsed > nextCreakAt && place.inside) {
       playCreak();
       nextCreakAt = elapsed + 24 + Math.random() * 24;
+    }
+    if (!place.inside && elapsed > nextFoghornAt && (conditions.storm > 0.05 || conditions.rain > 0.04)) {
+      playFoghorn(-0.55 + Math.random() * 0.45);
+      nextFoghornAt = elapsed + (conditions.storm > 0.6 ? 42 : 64) + Math.random() * 34;
+    }
+    if (!place.inside && place.shore && elapsed > nextBuoyAt) {
+      playBuoyBell(0.25 + Math.random() * 0.45);
+      nextBuoyAt = elapsed + 38 + Math.random() * 44;
     }
   }
 
@@ -471,6 +483,82 @@ export function createAudio() {
     rumble.start(startAt, Math.random() * 1.6, 4.85);
   }
 
+  function playFoghorn(pan = -0.35) {
+    if (!context || context.state !== 'running') return;
+    // Distant two-tone nautical foghorn rolling across misty water.
+    const stereo = typeof context.createStereoPanner === 'function'
+      ? context.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : -0.35, -0.85, 0.85);
+      stereo.connect(master);
+    }
+    const output = stereo ?? master;
+    const now = context.currentTime;
+    const duration = 3.8;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(210, now);
+    filter.frequency.linearRampToValueAtTime(295, now + 0.9);
+    filter.frequency.linearRampToValueAtTime(160, now + duration);
+    filter.Q.value = 1.4;
+    const env = context.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.exponentialRampToValueAtTime(0.042, now + 0.55);
+    env.gain.setValueAtTime(0.036, now + 2.35);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    filter.connect(env).connect(output);
+
+    for (const [hz, type, weight] of [
+      [69.3, 'sawtooth', 0.68],
+      [103.8, 'triangle', 0.34],
+      [68.4, 'sine', 0.3],
+    ]) {
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(hz, now);
+      osc.frequency.linearRampToValueAtTime(hz * 0.985, now + duration);
+      gain.gain.value = weight;
+      osc.connect(gain).connect(filter);
+      osc.start(now);
+      osc.stop(now + duration + 0.05);
+    }
+  }
+
+  function playBuoyBell(pan = 0.35) {
+    if (!context || context.state !== 'running') return;
+    // Faint, weathered brass bell rocking on an offshore buoy.
+    const stereo = typeof context.createStereoPanner === 'function'
+      ? context.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : 0.35, -0.85, 0.85);
+      stereo.connect(master);
+    }
+    const output = stereo ?? master;
+    const now = context.currentTime;
+    const strikes = [0, 1.35 + Math.random() * 0.55];
+    for (const offset of strikes) {
+      const at = now + offset;
+      const strength = offset === 0 ? 1 : 0.62;
+      for (const [hz, decay, levelGain] of [
+        [293.66, 2.4, 0.014],
+        [442.5, 1.75, 0.008],
+        [698.4, 1.15, 0.0045],
+      ]) {
+        const osc = context.createOscillator();
+        const gain = context.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, at);
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(levelGain * strength, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+        osc.connect(gain).connect(output);
+        osc.start(at);
+        osc.stop(at + decay + 0.04);
+      }
+    }
+  }
+
   function setVolume(value) {
     volume = level(value, volume);
     if (context && context.state !== 'closed') {
@@ -522,5 +610,6 @@ export function createAudio() {
 
   return { start, update, playInteraction, playRadio, playFootstep,
     playCreak, playFallStart, playFallImpact, playBirdCall, playThunder,
+    playFoghorn, playBuoyBell,
     setVehicleEngine, setVolume, setSeaVolume, setMuted, dispose };
 }

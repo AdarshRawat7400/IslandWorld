@@ -1,0 +1,11 @@
+{
+  "tracks": [
+    {
+      "id": "forget-me-not",
+      "title": "Forget Me Not",
+      "file": "forget-me-not-loop.ogg",
+      "moods": ["all"],
+      "gain": 1
+    }
+  ]
+}
