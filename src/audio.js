@@ -135,6 +135,8 @@ export function createAudio() {
   let nextCreakAt = 27;
   let nextFoghornAt = 36;
   let nextBuoyAt = 52;
+  let nextRadioAt = 44;
+  let nextMooringAt = 60;
   let lastControlTime = -Infinity;
   let currentWeather = 'mist';
   let currentLocation = 'shore';
@@ -294,6 +296,16 @@ export function createAudio() {
     if (!place.inside && place.shore && elapsed > nextBuoyAt) {
       playBuoyBell(0.25 + Math.random() * 0.45);
       nextBuoyAt = elapsed + 38 + Math.random() * 44;
+    }
+    const locId = String(typeof currentLocation === 'string'
+      ? currentLocation : currentLocation?.id ?? '').toLowerCase();
+    if (elapsed > nextRadioAt && /radio|tower/.test(locId)) {
+      playRadioDrift(-0.35 + Math.random() * 0.7);
+      nextRadioAt = elapsed + 26 + Math.random() * 24;
+    }
+    if (!place.inside && elapsed > nextMooringAt && /landing|jetty|dock|pier/.test(locId)) {
+      playMooringCreak(-0.4 + Math.random() * 0.8);
+      nextMooringAt = elapsed + 34 + Math.random() * 32;
     }
   }
 
@@ -559,6 +571,81 @@ export function createAudio() {
     }
   }
 
+  function playRadioDrift(pan = 0) {
+    if (!context || context.state !== 'running' || !noise) return;
+    // Faint shortwave static sweep + distant 3-pulse carrier whisper near aerials.
+    const stereo = typeof context.createStereoPanner === 'function'
+      ? context.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : 0, -0.8, 0.8);
+      stereo.connect(master);
+    }
+    const output = stereo ?? master;
+    const now = context.currentTime;
+    const hiss = context.createBufferSource();
+    hiss.buffer = noise;
+    const bp = context.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(2400, now + 0.7);
+    bp.frequency.exponentialRampToValueAtTime(980, now + 1.6);
+    bp.Q.value = 3.2;
+    const hissEnv = context.createGain();
+    hissEnv.gain.setValueAtTime(0.0001, now);
+    hissEnv.gain.linearRampToValueAtTime(0.014, now + 0.35);
+    hissEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+    hiss.connect(bp).connect(hissEnv).connect(output);
+    hiss.start(now, Math.random() * 2, 1.7);
+
+    for (const [offset, hz, len] of [[0.2, 880, 0.16], [0.55, 880, 0.14], [0.95, 784, 0.34]]) {
+      const at = now + offset;
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(0.006, at + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      osc.connect(gain).connect(output);
+      osc.start(at);
+      osc.stop(at + len + 0.03);
+    }
+  }
+
+  function playMooringCreak(pan = 0) {
+    if (!context || context.state !== 'running') return;
+    // Low weathered timber/rope groan beside the landing pier.
+    const stereo = typeof context.createStereoPanner === 'function'
+      ? context.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : 0, -0.8, 0.8);
+      stereo.connect(master);
+    }
+    const output = stereo ?? master;
+    const now = context.currentTime;
+    const duration = 0.9 + Math.random() * 0.45;
+    const osc = context.createOscillator();
+    const filter = context.createBiquadFilter();
+    const env = context.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(64 + Math.random() * 14, now);
+    osc.frequency.linearRampToValueAtTime(48, now + duration);
+    filter.type = 'bandpass';
+    filter.frequency.value = 185;
+    filter.Q.value = 4.2;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.016, now + 0.14);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(filter).connect(env).connect(output);
+    osc.start(now);
+    osc.stop(now + duration + 0.04);
+  }
+
+  function playPageTurn() {
+    burst({ frequency: 2400, duration: 0.14, volume: 0.032, highpass: true });
+    burst({ frequency: 1150, duration: 0.09, volume: 0.018 });
+  }
+
   function setVolume(value) {
     volume = level(value, volume);
     if (context && context.state !== 'closed') {
@@ -610,6 +697,6 @@ export function createAudio() {
 
   return { start, update, playInteraction, playRadio, playFootstep,
     playCreak, playFallStart, playFallImpact, playBirdCall, playThunder,
-    playFoghorn, playBuoyBell,
+    playFoghorn, playBuoyBell, playRadioDrift, playMooringCreak, playPageTurn,
     setVehicleEngine, setVolume, setSeaVolume, setMuted, dispose };
 }

@@ -28,6 +28,9 @@ import { addWetWindows } from './wetWindows.js';
 import { createAudio } from './audio.js';
 import { createMusic, DEFAULT_MUSIC_VOLUME } from './music.js';
 import { createAmbienceScore, DEFAULT_SCORE_VOLUME, AMBIENCE_MODES } from './ambienceScore.js';
+import { createFieldLogWorld } from './fieldLogs.js';
+import { createCompassHud, headingDegreesFromYaw } from './compassHud.js';
+import { createAtmosphereMood, VISUAL_MOODS, DEFAULT_VISUAL_MOOD } from './atmosphereMood.js';
 import { createDroneView } from './droneView.js';
 import { createCinematicCapture } from './cinematicCapture.js';
 import { createShowcaseRecording } from './showcaseRecording.js';
@@ -201,6 +204,9 @@ const fauna = createFauna(scene, world.terrainHeight, {
 const sound = createAudio();
 const music = createMusic();
 const ambienceScore = createAmbienceScore();
+const atmosphereMood = createAtmosphereMood();
+const compassHud = createCompassHud($('compass-hud'));
+const fieldLogs = createFieldLogWorld(scene, world.terrainHeight);
 let ambientTraffic = null;
 let residents = null;
 
@@ -249,6 +255,9 @@ if (waterQaView === 'lake') {
 let started = false;
 let menuOpen = true;
 let mapOpen = false;
+let logOpen = false;
+let dialogueUntil = 0;
+let lastAmbienceTension = 0.35;
 let muted = false;
 let nativeLifecycle = null;
 let nativeAudioPaused = false;
@@ -409,10 +418,12 @@ weatherSelect.value = ['auto', 'clear', 'mist', 'rain', 'storm'].includes(queryW
 timeSelect.value = ['auto', 'dawn', 'noon', 'dusk', 'night'].includes(queryTime)
   ? queryTime : ['auto', 'dawn', 'noon', 'dusk', 'night'].includes(settings.time)
     ? settings.time : 'auto';
+const moodSelect = $('mood-select');
 const ambienceSelect = $('ambience-select');
 const scoreSlider = $('score-volume');
 const musicSlider = $('music-volume');
 const seaSlider = $('sea-volume');
+moodSelect.value = VISUAL_MOODS.includes(settings.mood) ? settings.mood : DEFAULT_VISUAL_MOOD;
 ambienceSelect.value = AMBIENCE_MODES.includes(settings.ambience) ? settings.ambience : 'noir';
 scoreSlider.value = Number.isFinite(Number(settings.score)) ? clamp(Number(settings.score), 0, 100)
   : DEFAULT_SCORE_VOLUME * 100;
@@ -422,6 +433,7 @@ seaSlider.value = Number.isFinite(Number(settings.sea)) ? clamp(Number(settings.
 function storeSettings() {
   try { localStorage.setItem(settingsKey, JSON.stringify({
     weather: weatherSelect.value, time: timeSelect.value,
+    mood: moodSelect.value,
     ambience: ambienceSelect.value, score: Number(scoreSlider.value),
     music: Number(musicSlider.value), sea: Number(seaSlider.value),
   })); } catch { /* storage may be disabled */ }
@@ -430,6 +442,9 @@ function syncSettings() {
   $('score-value').textContent = `${scoreSlider.value}%`;
   $('music-value').textContent = `${musicSlider.value}%`;
   $('sea-value').textContent = `${seaSlider.value}%`;
+  atmosphereMood.setMood(moodSelect.value);
+  document.body.classList.toggle('mood-noir', moodSelect.value === 'noir');
+  document.body.classList.toggle('mood-natural', moodSelect.value === 'natural');
   const silent = muted || nativeAudioPaused || graphicsLost;
   ambienceScore.setMode(ambienceSelect.value);
   ambienceScore.setVolume(Number(scoreSlider.value) / 100);
@@ -439,6 +454,10 @@ function syncSettings() {
   sound.setSeaVolume(Number(seaSlider.value) / 100);
   storeSettings();
 }
+moodSelect.addEventListener('change', () => {
+  syncSettings();
+  showToast(moodSelect.selectedOptions[0].textContent.toUpperCase());
+});
 ambienceSelect.addEventListener('change', () => {
   syncSettings();
   showToast(ambienceSelect.selectedOptions[0].textContent.toUpperCase());
@@ -474,7 +493,7 @@ function currentWeather() {
 function requestLook() {
   // Interactive diagnostics use ordinary DOM controls without mouse capture.
   if (waterQaView === 'combat') { pointerLockFallback = true; return; }
-  if (captureEnabled || !started || menuOpen || mapOpen || touchEnabled) return;
+  if (captureEnabled || !started || menuOpen || mapOpen || logOpen || touchEnabled) return;
   // Browsers may reject the request if the tab loses focus during navigation.
   // Clicking the canvas again remains a valid retry after that transient case.
   const capture = renderer.domElement.requestPointerLock;
@@ -527,25 +546,51 @@ $('menu-button').addEventListener('click', openMenu);
 function mapSvg() {
   const mapX = (x) => ((x + 400) / 800 * 500).toFixed(1);
   const mapY = (z) => ((z + 400) / 800 * 500).toFixed(1);
+  const gridLines = [100, 200, 300, 400].map((pos) =>
+    `<line x1="${pos}" y1="0" x2="${pos}" y2="500" stroke="#7ea0a2" stroke-opacity=".14" stroke-dasharray="4 6"/>`
+    + `<line x1="0" y1="${pos}" x2="500" y2="${pos}" stroke="#7ea0a2" stroke-opacity=".14" stroke-dasharray="4 6"/>`).join('');
+  const compassRose = `<g transform="translate(446,56)" opacity=".78">
+    <circle r="24" fill="#0d1e24" stroke="#d6bc8d" stroke-opacity=".55" stroke-width="1"/>
+    <path d="M0-20 L4-3 L20 0 L4 3 L0 20 L-4 3 L-20 0 L-4-3 Z" fill="#dfc38e" fill-opacity=".85"/>
+    <text x="0" y="-26" text-anchor="middle" fill="#f0e4c8" font-size="9" font-weight="600">N</text>
+  </g>`;
   const lakeSvg = `<g><ellipse cx="${mapX(INLAND_LAKE.x)}" cy="${mapY(INLAND_LAKE.z)}"
     rx="${(INLAND_LAKE.radiusX / 800 * 500).toFixed(1)}"
     ry="${(INLAND_LAKE.radiusZ / 800 * 500).toFixed(1)}"
-    fill="#4b7480" stroke="#a8c8cb" stroke-width="1.5"/>
+    fill="#355d69" stroke="#a8c8cb" stroke-width="1.5"/>
     <text x="${mapX(INLAND_LAKE.x)}" y="${mapY(INLAND_LAKE.z)}"
-      text-anchor="middle" fill="#e5f1eb" font-size="8">INLAND LAKE</text></g>`;
+      text-anchor="middle" fill="#dcebe5" font-size="8">INLAND LAKE</text></g>`;
   const roadsSvg = ROAD_ROUTES.map((route) => `<polyline points="${route.points.map(([x,z]) =>
-    `${mapX(x)},${mapY(z)}`).join(' ')}" fill="none" stroke="#b9a17d" stroke-width="2" opacity=".75"/>`).join('');
+    `${mapX(x)},${mapY(z)}`).join(' ')}" fill="none" stroke="#c2aa83" stroke-width="1.8" opacity=".72"/>`).join('');
   const sitesSvg = SITES.filter((site) => !['headland_stake', 'tunnel'].includes(site.id))
-    .map((site) => `<g><circle cx="${mapX(site.x)}" cy="${mapY(site.z)}" r="4" fill="#e7d7ac"/><text x="${Number(mapX(site.x))+7}" y="${Number(mapY(site.z))+3}" fill="#e9ece0" font-size="8">${site.name}</text></g>`).join('');
-  return `<svg viewBox="0 0 500 500" role="img" aria-label="Island roads, lake, landmarks, and your position"><path d="M75 70 Q235 15 379 74 Q488 173 427 375 Q341 489 153 450 Q24 394 41 233 Q39 116 75 70Z" fill="#46614d" stroke="#b4c2aa" stroke-width="3"/>${lakeSvg}${roadsSvg}${sitesSvg}<circle cx="${mapX(player.x)}" cy="${mapY(player.z)}" r="6" fill="#fff4c5" stroke="#102128" stroke-width="2"/></svg>`;
+    .map((site) => `<g><circle cx="${mapX(site.x)}" cy="${mapY(site.z)}" r="3.4" fill="#e7d7ac" opacity=".78"/><text x="${Number(mapX(site.x))+7}" y="${Number(mapY(site.z))+3}" fill="#e6eae0" font-size="8">${site.name}</text></g>`).join('');
+  const logsSvg = fieldLogs.logs.map((log) => {
+    const read = fieldLogs.has(log.id);
+    const x = mapX(log.x);
+    const y = mapY(log.z);
+    return `<g>${read ? '' : `<circle cx="${x}" cy="${y}" r="8" fill="none" stroke="#f2cf84" stroke-opacity=".42" stroke-width="1.2"/>`}`
+      + `<circle cx="${x}" cy="${y}" r="4.2" fill="${read ? '#7ca2a6' : '#f2cf84'}" stroke="${read ? '#d0e2e3' : '#fff5d6'}" stroke-width="1.1"/></g>`;
+  }).join('');
+  const heading = headingDegreesFromYaw(player.yaw).toFixed(1);
+  const px = mapX(player.x);
+  const py = mapY(player.z);
+  const playerArrow = `<g transform="translate(${px},${py}) rotate(${heading})">
+    <path d="M0-11 L7 8 L0 4 L-7 8 Z" fill="#fff4c5" stroke="#102128" stroke-width="1.6"/>
+  </g>`;
+  return `<svg viewBox="0 0 500 500" role="img" aria-label="Greywake Island nautical survey chart">${gridLines}<path d="M75 70 Q235 15 379 74 Q488 173 427 375 Q341 489 153 450 Q24 394 41 233 Q39 116 75 70Z" fill="#324b43" stroke="#b4c2aa" stroke-width="2.5"/><path d="M98 92 Q232 45 358 95 Q456 179 401 354 Q326 456 168 424 Q58 377 73 236 Q71 131 98 92Z" fill="none" stroke="#9db2a3" stroke-opacity=".26" stroke-dasharray="3 4"/>${lakeSvg}${roadsSvg}${sitesSvg}${logsSvg}${playerArrow}${compassRose}</svg>`;
 }
 function openMap() {
-  if (!started || menuOpen) return;
+  if (!started || menuOpen || logOpen) return;
   releaseCombatInput();
   combat.closeEquipmentWheel({ commit: false });
   mapOpen = true;
   keys.clear();
   document.exitPointerLock?.();
+  const weather = currentWeather();
+  const climate = weatherClock.sample(elapsed, {
+    weatherOverride: weatherSelect.value, timeOverride: timeSelect.value,
+  });
+  $('map-meta').textContent = `${weather.toUpperCase()} · ${climate.timeLabel} · ${fieldLogs.count}/${fieldLogs.total} LOGS RECOVERED`;
   $('map-content').innerHTML = mapSvg();
   $('map-panel').hidden = false;
   touchControls.setVisible(false);
@@ -558,8 +603,48 @@ function closeMap() {
 }
 $('map-close').addEventListener('click', closeMap);
 
+function openFieldLog(log) {
+  if (!log) return;
+  const isNew = fieldLogs.markRead(log.id);
+  sound.playPageTurn();
+  releaseCombatInput();
+  combat.closeEquipmentWheel({ commit: false });
+  logOpen = true;
+  keys.clear();
+  document.exitPointerLock?.();
+  $('log-kicker').textContent = `${log.code} · ${log.siteName.toUpperCase()}${isNew ? ' · NEW' : ''}`;
+  $('log-title').textContent = log.title;
+  $('log-meta').innerHTML = `<span>${log.date}</span><span>${log.author}</span>`;
+  $('log-excerpt').textContent = log.excerpt;
+  $('log-body').innerHTML = log.body.map((paragraph) => `<p>${paragraph}</p>`).join('');
+  $('log-progress').textContent = `${fieldLogs.count} / ${fieldLogs.total} FIELD LOGS RECOVERED`;
+  $('log-panel').hidden = false;
+  touchControls.setVisible(false);
+}
+function closeFieldLog() {
+  if (!logOpen) return;
+  sound.playPageTurn();
+  logOpen = false;
+  $('log-panel').hidden = true;
+  refreshTouchUi();
+  requestLook();
+}
+$('log-close').addEventListener('click', closeFieldLog);
+
+function showDialogue(speaker, role, text, duration = 6200) {
+  const bar = $('dialogue-bar');
+  bar.replaceChildren();
+  const label = document.createElement('span');
+  label.className = 'speaker';
+  label.textContent = role ? `${speaker} · ${role}` : speaker;
+  const body = document.createTextNode(text);
+  bar.append(label, body);
+  bar.hidden = false;
+  dialogueUntil = performance.now() + duration;
+}
+
 function toggleDrone() {
-  if (!started || menuOpen || mapOpen || driving.active || cliffFall.phase !== 'grounded'
+  if (!started || menuOpen || mapOpen || logOpen || driving.active || cliffFall.phase !== 'grounded'
     || multiplayer.getState().self?.dead
     || (!multiplayer.getState().room && soloHealth <= 0)) return;
   combat.closeEquipmentWheel({ commit: false });
@@ -584,12 +669,15 @@ function nearbyInteraction() {
   if (drone.active) return null;
   const vehicle = driving.nearbyVehicle(player.x, player.z, 4.4);
   const pickup = lootWorld.nearby(player.x, player.z, 2.7);
+  const fieldLog = fieldLogs.nearby(player.x, player.z, 3.2);
   const islander = residents.nearestPerson(player.x, player.z);
   const prison = prisonPopulation.nearestPerson(player.x, player.z);
-  const closest = [pickup && { kind: 'loot', item: pickup.item, distance: pickup.distance },
+  const closest = [
+    pickup && { kind: 'loot', item: pickup.item, distance: pickup.distance },
+    fieldLog && { kind: 'log', log: fieldLog.log, distance: fieldLog.distance },
     islander && { kind: 'resident', person: islander, distance: islander.distance },
-    prison && { kind: 'prison', person: prison, distance: prison.distance }]
-    .filter(Boolean).sort((a, b) => a.distance - b.distance)[0];
+    prison && { kind: 'prison', person: prison, distance: prison.distance },
+  ].filter(Boolean).sort((a, b) => a.distance - b.distance)[0];
   // A closer vehicle keeps its established E action when someone stands by it.
   if (vehicle && (!closest || vehicle.distance <= closest.distance + 0.35)) {
     return { kind: 'vehicle', vehicle: vehicle.vehicle, distance: vehicle.distance };
@@ -704,10 +792,12 @@ function interact() {
       } else enter();
     } else if (nearby?.kind === 'loot') {
       pickupLoot(nearby.item);
+    } else if (nearby?.kind === 'log') {
+      openFieldLog(nearby.log);
     } else if (nearby?.person) {
       const line = currentWeather() === 'storm' && nearby.person.stormLine
         ? nearby.person.stormLine : nearby.person.line;
-      showToast(`${nearby.person.name.toUpperCase()} · ${line}`, 5200);
+      showDialogue(nearby.person.name, nearby.person.role, line, 6200);
     }
   }
   refreshTouchUi();
@@ -716,7 +806,7 @@ function interact() {
 let wheelPressedAt = -Infinity;
 let wheelChanged = false;
 function onLook(dx, dy) {
-  if (cinematicCapture?.active || !started || menuOpen || mapOpen
+  if (cinematicCapture?.active || !started || menuOpen || mapOpen || logOpen
     || driving.active || cliffFall.phase !== 'grounded'
     || multiplayer.getState().self?.dead
     || (!multiplayer.getState().room && soloHealth <= 0)) return;
@@ -1770,7 +1860,8 @@ function refreshTouchUi() {
   const nearby = !drone.active && !driving.active ? nearbyInteraction() : null;
   touchControls.setAction(drone.active ? 'EXIT DRONE' : driving.active ? 'EXIT CAR'
     : nearby?.kind === 'vehicle' ? 'DRIVE' : nearby?.kind === 'loot' ? 'PICK UP'
-      : nearby?.person ? 'TALK' : 'USE',
+      : nearby?.kind === 'log' ? 'READ'
+        : nearby?.person ? 'TALK' : 'USE',
   drone.active || driving.active || Boolean(nearby));
   $('touch-drone-toggle').textContent = drone.active ? 'EXIT DRONE' : 'DRONE';
 }
@@ -1781,12 +1872,17 @@ window.addEventListener('keydown', (event) => {
     && started && !menuOpen) event.preventDefault();
   if (event.code === 'Escape') {
     if (combat.equipmentWheelOpen) combat.closeEquipmentWheel({ commit: false });
+    else if (logOpen) closeFieldLog();
     else if (mapOpen) closeMap();
     else if (menuOpen && started) closeMenu();
     else openMenu();
     return;
   }
-  if (menuOpen || !started || mapOpen) return;
+  if (logOpen && event.code === 'KeyE' && !event.repeat) {
+    closeFieldLog();
+    return;
+  }
+  if (menuOpen || !started || mapOpen || logOpen) return;
   if (multiplayer.getState().self?.dead
     || (!multiplayer.getState().room && soloHealth <= 0)) {
     if (event.code === 'Space') respawnPlayer();
@@ -1968,6 +2064,7 @@ if (nativeAndroid) {
     onPause() {
       releaseAllGameInput();
       openMenu();
+      if (logOpen) closeFieldLog();
       if (mapOpen) closeMap();
       touchControls.setVisible(false);
       voiceChatUI.setGameplayActive(false);
@@ -2075,7 +2172,7 @@ function frame(now) {
   } else if (roomClock && multiplayer.getState().room) {
     elapsed = Math.max(0, (roomServerNow() - roomClock.startedAt) / 1000);
   } else elapsed += dt;
-  const active = started && !menuOpen && !mapOpen;
+  const active = started && !menuOpen && !mapOpen && !logOpen;
   const roomState = multiplayer.getState();
   if (!roomState.room) {
     settleSoloReloads(now);
@@ -2267,9 +2364,9 @@ function frame(now) {
       vehicleId: driving.active?.id || null });
   }
   if (roomState.room) remotePlayers.update(now, dt, camera);
-  const combatVisible = Boolean(started && !menuOpen && !mapOpen
+  const combatVisible = Boolean(started && !menuOpen && !mapOpen && !logOpen
     && !cinematicCapture?.active && (!roomState.room || roomState.connected));
-  voiceChatUI.setGameplayActive(Boolean(started && !menuOpen && !mapOpen
+  voiceChatUI.setGameplayActive(Boolean(started && !menuOpen && !mapOpen && !logOpen
     && !cinematicCapture?.active));
   const combatHolstered = Boolean(driving.active || drone.active
     || cliffFall.phase !== 'grounded');
@@ -2321,7 +2418,7 @@ function frame(now) {
     renderer.domElement.dataset.lamps = JSON.stringify(islandLamps.getState());
   }
   lighthouseGlare.update(camera, world.lighthouseBeacons,
-    started && !menuOpen && !mapOpen);
+    started && !menuOpen && !mapOpen && !logOpen);
   windSpray.update(dt, elapsed, weather, { indoors: sheltered,
     wind: { direction: climate.windDirection,
       strength: clamp(climate.windSpeed / 18, 0, 1.5) } });
@@ -2341,10 +2438,14 @@ function frame(now) {
   updateSoloNpcCombat(now);
   updateSoloExplosives(now);
   lootWorld.update(dt, elapsed, camera);
+  fieldLogs.update(elapsed, camera);
   rainEffects.update(dt, elapsed, climate, { indoors: sheltered });
   wetWindows.update(dt, climate);
   pumpInterior.update(dt, { generatorOn: true, pumpOn: true }, 0.2);
-  if (thunder) sound.playThunder(world.thunderPan);
+  if (thunder) {
+    sound.playThunder(world.thunderPan);
+    atmosphereMood.triggerThunder(0.85);
+  }
   const near = nearestSite(player.x, player.z);
   const passingCar = ambientTraffic.nearbyVehicle(camera.position.x, camera.position.z, 72);
   sound.setVehicleEngine(Boolean(driving.active || passingCar),
@@ -2357,26 +2458,50 @@ function frame(now) {
     rain: climate.rain, storm: weather === 'storm' ? 1 : 0.2 * climate.rain },
   { id: currentSiteId, indoors: sheltered });
   if (faunaCue.birdCalls) sound.playBirdCall(faunaCue.nearestBirdDistance);
-  ambienceScore.update(dt, {
+  const scorePlan = ambienceScore.update(dt, {
     weather: { rain: climate.rain, storm: weather === 'storm' ? 1 : 0.2 * climate.rain },
     location: currentSiteId,
     night: climate.night,
     twilight: climate.twilight,
     cloudCover: climate.cloudCover,
     indoors: sheltered,
-    dialogue: menuOpen || mapOpen,
+    dialogue: menuOpen || mapOpen || logOpen,
   });
+  lastAmbienceTension = scorePlan.tension;
+  const moodState = atmosphereMood.update(dt, {
+    tension: lastAmbienceTension,
+    night: climate.night,
+    storm: weather === 'storm' ? 1 : 0.2 * climate.rain,
+    indoors: sheltered,
+  });
+  const vignetteEl = $('vignette');
+  vignetteEl.style.setProperty('--vignette-alpha', moodState.darkness.toFixed(3));
+  vignetteEl.style.setProperty('--vignette-stop', `${moodState.innerStopPct}%`);
+  vignetteEl.style.setProperty('--lightning-flash', (moodState.flash * 0.14).toFixed(3));
+  if (active && !driving.active && !drone.active && !cinematicCapture?.active
+    && (Math.abs(moodState.shakePitch) > 1e-5 || Math.abs(moodState.shakeRoll) > 1e-5)) {
+    camera.rotation.x += moodState.shakePitch;
+    camera.rotation.z += moodState.shakeRoll;
+  }
   music.update(dt, {
     weather,
     indoors: sheltered,
     night: climate.night > 0.45,
-    dialogue: menuOpen || mapOpen,
+    dialogue: menuOpen || mapOpen || logOpen,
   });
 
   $('weather-label').textContent = `${weather.toUpperCase()} · ${climate.timeLabel} · ${Math.round(climate.windSpeed)} M/S`;
+  compassHud.update({
+    visible: started && !menuOpen && !mapOpen && !logOpen && !cinematicCapture?.active,
+    yaw: player.yaw,
+    x: player.x,
+    z: player.z,
+    logs: fieldLogs.logs,
+    discovered: fieldLogs.discovered,
+  });
   const placeName = near.distance < 55 ? near.site.name.toUpperCase() : 'ISLAND WILDS';
   $('place-label').textContent = placeName;
-  if (started && !menuOpen && near.distance < 24 && near.site.id !== lastPlaceId) {
+  if (started && !menuOpen && !logOpen && near.distance < 24 && near.site.id !== lastPlaceId) {
     lastPlaceId = near.site.id;
     showToast(placeName);
   }
@@ -2385,7 +2510,7 @@ function frame(now) {
   $('drone-hud').hidden = !drone.active;
   if (drone.active) $('drone-altitude').textContent = `${Math.round(camera.position.y - world.waterHeight(camera.position.x, camera.position.z))} M ABOVE SEA`;
   const stanceHud = $('stance-hud');
-  stanceHud.hidden = !started || menuOpen || mapOpen || driving.active || drone.active
+  stanceHud.hidden = !started || menuOpen || mapOpen || logOpen || driving.active || drone.active
     || player.stance === 'stand';
   const stanceText = player.stance === 'crouch' ? 'CROUCHING · C TO STAND'
     : 'PRONE · Z TO STAND';
@@ -2393,15 +2518,17 @@ function frame(now) {
     stanceHud.textContent = stanceText;
   }
   const nearby = !driving.active && !drone.active ? nearbyInteraction() : null;
-  $('interaction').hidden = !started || menuOpen || mapOpen || drone.active
+  $('interaction').hidden = !started || menuOpen || mapOpen || logOpen || drone.active
     || roomState.self?.dead || (!roomState.room && soloHealth <= 0)
     || (!driving.active && !nearby);
   if (driving.active) $('interaction').textContent = 'E · EXIT VEHICLE';
   else if (nearby?.kind === 'vehicle') $('interaction').textContent = `E · DRIVE ${nearby.vehicle.type.toUpperCase()}`;
   else if (nearby?.kind === 'loot') $('interaction').textContent = `E · PICK UP ${nearby.item.label.toUpperCase()}`;
+  else if (nearby?.kind === 'log') $('interaction').textContent = `E · READ ${nearby.log.title.toUpperCase()}`;
   else if (nearby?.person) $('interaction').textContent = `E · TALK TO ${nearby.person.name.toUpperCase()} · ${nearby.person.role.toUpperCase()}`;
-  if (touchEnabled && started && !menuOpen && !mapOpen) refreshTouchUi();
+  if (touchEnabled && started && !menuOpen && !mapOpen && !logOpen) refreshTouchUi();
   if (!$('toast').hidden && now >= toastUntil) $('toast').hidden = true;
+  if (!$('dialogue-bar').hidden && now >= dialogueUntil) $('dialogue-bar').hidden = true;
   const renderStart = captureEnabled ? performance.now() : 0;
   renderer.render(scene, camera);
   if (offlineFrame) {

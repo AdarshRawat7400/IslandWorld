@@ -105,7 +105,12 @@ test('ambienceScore starts, switches modes, schedules low swells, mutes, and dis
       score.update(0.25, { weather: 'storm', location: 'tunnel', night: 1 });
     }
     assert.ok(ctx.oscillatorCount > baseOscillators,
-      'sustained dread should schedule at least one bowed swell');
+      'sustained dread should schedule at least one bowed swell or piano motif');
+
+    const beforeMotif = ctx.oscillatorCount;
+    score.triggerPianoMotif(0.8);
+    assert.ok(ctx.oscillatorCount >= beforeMotif + 4,
+      'explicit piano motif should synthesize multi-note echoes with overtones');
 
     score.setMode('piano');
     assert.equal(masterGain.value, 0, 'piano-only mode must silence the procedural drone');

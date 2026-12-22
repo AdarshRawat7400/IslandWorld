@@ -121,6 +121,7 @@ export function createAmbienceScore() {
   let shimmerGain = null;
   let shimmerFilter = null;
   let swellGain = null;
+  let motifGain = null;
 
   let mode = 'noir';
   let volume = DEFAULT_SCORE_VOLUME;
@@ -128,9 +129,63 @@ export function createAmbienceScore() {
   let started = false;
   let elapsed = 0;
   let nextSwellAt = 16;
+  let nextMotifAt = 11;
+  let motifIndex = 0;
   let lastControlTime = -Infinity;
   let lastInputs = {};
   const runningSources = [];
+
+  // Original sparse coastal-noir note fragments in D minor / Phrygian color.
+  const MOTIFS = Object.freeze([
+    [293.66, 349.23, 329.63],       // D4 · F4 · E4
+    [220.0, 233.08, 174.61],        // A3 · Bb3 · F3
+    [329.63, 293.66],               // E4 · D4
+    [293.66, 311.13, 220.0],        // D4 · Eb4 · A3 (Phrygian edge)
+    [440.0, 349.23, 293.66],        // A4 · F4 · D4
+  ]);
+
+  function triggerPianoMotif(tension = 0.5) {
+    if (!context || !motifGain || context.state !== 'running') return;
+    if (mode !== 'noir' || muted || volume <= 0) return;
+    const phrase = tension > 0.68 && motifIndex % 2 === 1
+      ? MOTIFS[3] : MOTIFS[motifIndex % MOTIFS.length];
+    motifIndex += 1;
+    const baseAt = context.currentTime + 0.08;
+    const spacing = 1.65 + (1 - tension) * 0.65;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1280 - tension * 220;
+    filter.Q.value = 0.6;
+    filter.connect(motifGain);
+
+    phrase.forEach((hz, noteIdx) => {
+      const at = baseAt + noteIdx * spacing;
+      const decay = 3.8 + (noteIdx === phrase.length - 1 ? 2.1 : 0);
+      const velocity = (0.042 + (noteIdx === 0 ? 0.012 : 0)) * (0.75 + tension * 0.25);
+
+      const fundamental = context.createOscillator();
+      const overtone = context.createOscillator();
+      const noteEnv = context.createGain();
+      const overGain = context.createGain();
+      fundamental.type = 'triangle';
+      overtone.type = 'sine';
+      fundamental.frequency.setValueAtTime(hz, at);
+      overtone.frequency.setValueAtTime(hz * 2.002, at);
+      overGain.gain.value = 0.24;
+
+      noteEnv.gain.setValueAtTime(0.0001, at);
+      noteEnv.gain.linearRampToValueAtTime(velocity, at + 0.045);
+      noteEnv.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+
+      fundamental.connect(noteEnv);
+      overtone.connect(overGain).connect(noteEnv);
+      noteEnv.connect(filter);
+      fundamental.start(at);
+      overtone.start(at);
+      fundamental.stop(at + decay + 0.06);
+      overtone.stop(at + decay + 0.06);
+    });
+  }
 
   function setTarget(param, value, timeConstant = 0.85) {
     if (!context || context.state === 'closed') return;
@@ -248,10 +303,14 @@ export function createAmbienceScore() {
       addOscillator(440.0, 'sine', shimmerFilter, 0.45, -6);
       addOscillator(622.25, 'sine', shimmerFilter, 0.22, 9); // subtle D#/Eb shimmer
 
-      // 4. Dedicated bus for rare low bowed swells.
+      // 4. Dedicated buses for rare low bowed swells and sparse piano echoes.
       swellGain = context.createGain();
       swellGain.gain.value = 1;
       swellGain.connect(master);
+
+      motifGain = context.createGain();
+      motifGain.gain.value = 0.85;
+      motifGain.connect(master);
 
       lastControlTime = -Infinity;
       update(0, lastInputs);
@@ -284,6 +343,10 @@ export function createAmbienceScore() {
     if (started && plan.active && !muted && volume > 0 && elapsed >= nextSwellAt) {
       triggerSwell(plan.tension);
       nextSwellAt = elapsed + plan.swellInterval + Math.random() * 14;
+    }
+    if (started && plan.active && !muted && volume > 0 && elapsed >= nextMotifAt) {
+      triggerPianoMotif(plan.tension);
+      nextMotifAt = elapsed + 16 + Math.random() * 14;
     }
 
     return plan;
@@ -323,9 +386,9 @@ export function createAmbienceScore() {
     runningSources.length = 0;
     context = null;
     master = subGain = padGain = padFilter = tensionVoice = null;
-    shimmerGain = shimmerFilter = swellGain = null;
+    shimmerGain = shimmerFilter = swellGain = motifGain = null;
     return closing.state === 'closed' ? Promise.resolve() : closing.close().catch(() => {});
   }
 
-  return { start, update, triggerSwell, setVolume, setMuted, setMode, getState, dispose };
+  return { start, update, triggerSwell, triggerPianoMotif, setVolume, setMuted, setMode, getState, dispose };
 }

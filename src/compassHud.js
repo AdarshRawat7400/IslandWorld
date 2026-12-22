@@ -1,0 +1,109 @@
+// Minimal diegetic brass horizon compass matching Island World's coordinate convention:
+// +X is East, -Z is North, yaw=0 faces North, positive yaw rotates left (counter-clockwise).
+
+const CARDINALS = Object.freeze([
+  { label: 'N', deg: 0 },
+  { label: 'NE', deg: 45 },
+  { label: 'E', deg: 90 },
+  { label: 'SE', deg: 135 },
+  { label: 'S', deg: 180 },
+  { label: 'SW', deg: 225 },
+  { label: 'W', deg: 270 },
+  { label: 'NW', deg: 315 },
+]);
+
+const FIELD_HALF_DEG = 68;
+const positiveMod = (value, modulus) => ((value % modulus) + modulus) % modulus;
+const wrapDeltaDeg = (target, heading) => ((target - heading + 540) % 360) - 180;
+
+export function headingDegreesFromYaw(yaw = 0) {
+  const numeric = Number.isFinite(yaw) ? yaw : 0;
+  return positiveMod((-numeric * 180) / Math.PI, 360);
+}
+
+export function bearingDegreesTo(fromX, fromZ, toX, toZ) {
+  const rad = Math.atan2(toX - fromX, -(toZ - fromZ));
+  return positiveMod((rad * 180) / Math.PI, 360);
+}
+
+export function cardinalLabelForHeading(deg) {
+  const idx = Math.round(positiveMod(deg, 360) / 45) % 8;
+  return CARDINALS[idx].label;
+}
+
+/** Pure layout computation for compass ticks and undiscovered log markers. */
+export function computeCompassLayout({
+  yaw = 0,
+  x = 0,
+  z = 0,
+  logs = [],
+  discovered = null,
+  maxLogDistance = 240,
+} = {}) {
+  const heading = headingDegreesFromYaw(yaw);
+  const ticks = [];
+  for (const item of CARDINALS) {
+    const delta = wrapDeltaDeg(item.deg, heading);
+    if (Math.abs(delta) <= FIELD_HALF_DEG) {
+      ticks.push({
+        label: item.label,
+        major: item.label.length === 1,
+        offsetPct: 50 + (delta / FIELD_HALF_DEG) * 48,
+      });
+    }
+  }
+  const markers = [];
+  for (const log of logs) {
+    if (discovered?.has?.(log.id)) continue;
+    const dist = Math.hypot(log.x - x, log.z - z);
+    if (dist > maxLogDistance) continue;
+    const bearing = bearingDegreesTo(x, z, log.x, log.z);
+    const delta = wrapDeltaDeg(bearing, heading);
+    if (Math.abs(delta) <= FIELD_HALF_DEG) {
+      markers.push({
+        id: log.id,
+        distance: Math.round(dist),
+        offsetPct: 50 + (delta / FIELD_HALF_DEG) * 48,
+        near: dist < 45,
+      });
+    }
+  }
+  return {
+    heading,
+    roundedHeading: Math.round(heading) % 360,
+    cardinal: cardinalLabelForHeading(heading),
+    ticks,
+    markers,
+  };
+}
+
+export function createCompassHud(container) {
+  if (!container) return { update() {} };
+  const track = document.createElement('div');
+  track.className = 'compass-track';
+  const readout = document.createElement('div');
+  readout.className = 'compass-readout';
+  container.replaceChildren(track, readout);
+  let lastKey = '';
+
+  function update({ visible = true, yaw = 0, x = 0, z = 0, logs = [], discovered = null } = {}) {
+    container.hidden = !visible;
+    if (!visible) return;
+    const layout = computeCompassLayout({ yaw, x, z, logs, discovered });
+    const markerKey = layout.markers.map((m) => `${m.id}:${Math.round(m.offsetPct)}:${m.near ? 1 : 0}`).join(',');
+    const key = `${layout.roundedHeading}|${markerKey}`;
+    if (key === lastKey) return;
+    lastKey = key;
+
+    const tickHtml = layout.ticks.map((tick) =>
+      `<span class="compass-tick${tick.major ? ' major' : ''}" style="left:${tick.offsetPct.toFixed(1)}%">${tick.label}</span>`,
+    ).join('');
+    const markerHtml = layout.markers.map((marker) =>
+      `<span class="compass-log-pip${marker.near ? ' near' : ''}" style="left:${marker.offsetPct.toFixed(1)}%" title="Unread field log (${marker.distance} m)">◆</span>`,
+    ).join('');
+    track.innerHTML = `<span class="compass-center" aria-hidden="true"></span>${tickHtml}${markerHtml}`;
+    readout.textContent = `${String(layout.roundedHeading).padStart(3, '0')}° ${layout.cardinal}`;
+  }
+
+  return { update };
+}

@@ -132,6 +132,14 @@ test('audio plays distant foghorn and buoy bell with stereo panning outdoors', a
     }
     assert.ok(context.oscillatorCount > afterExplicit,
       'sustained outdoor mist on the shore should trigger scheduled foghorn and buoy cues');
+
+    const beforeStation = context.oscillatorCount;
+    sound.playRadioDrift(-0.2);
+    sound.playMooringCreak(0.3);
+    sound.playPageTurn();
+    assert.ok(context.oscillatorCount >= beforeStation + 4,
+      'radio drift and mooring creak should create their synthesized oscillators');
+    assert.deepEqual(context.stereoPans.slice(-2).map((pan) => pan.value), [-0.2, 0.3]);
   } finally {
     await sound.dispose();
     if (originalContext === undefined) delete globalThis.AudioContext;
