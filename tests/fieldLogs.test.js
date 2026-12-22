@@ -49,3 +49,16 @@ test('field log proximity finds nearest dossier within interaction radius', () =
   assert.equal(hit?.log.id, first.id);
   assert.equal(tracker.nearby(380, 380, 3.2), null);
 });
+
+test('field log tracker tracks completion and resets persisted progress', () => {
+  const storage = memoryStorage();
+  const tracker = createFieldLogTracker(storage);
+  assert.equal(tracker.isComplete, false);
+  for (const log of FIELD_LOGS) tracker.markRead(log.id);
+  assert.equal(tracker.count, 9);
+  assert.equal(tracker.isComplete, true);
+  tracker.reset();
+  assert.equal(tracker.count, 0);
+  assert.equal(tracker.isComplete, false);
+  assert.equal(loadDiscoveredLogs(storage).size, 0);
+});

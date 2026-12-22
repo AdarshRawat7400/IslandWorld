@@ -16,6 +16,30 @@ const SEA_BED_LEVEL = { shore: 0.055, inland: 0.04 };
 const SEA_RECORDING_LEVEL = { shore: 0.09, inland: 0.065 };
 export const DEFAULT_SEA_VOLUME = 1;
 
+export const LANDMARK_AUDIO_SOURCES = Object.freeze({
+  lighthouseFoghorn: Object.freeze({ x: -270, y: 42, z: -140 }),
+  offshoreBuoy: Object.freeze({ x: 18, y: 2, z: 365 }),
+  radioHouse: Object.freeze({ x: 150, y: 42, z: -55 }),
+  signalTower: Object.freeze({ x: 59, y: 52, z: -228 }),
+  southMooring: Object.freeze({ x: 0, y: 3, z: 315 }),
+  northJetty: Object.freeze({ x: -65, y: 2, z: -315 }),
+});
+
+/** Map player position/context flags into a distinct footstep foley surface. */
+export function classifyFootstepSurface({
+  onPier = false,
+  sheltered = false,
+  onRoad = false,
+  nearShore = false,
+  raining = false,
+} = {}) {
+  if (onPier) return 'wood';
+  if (sheltered) return 'concrete';
+  if (onRoad) return raining ? 'wet' : 'gravel';
+  if (nearShore || raining) return 'wet';
+  return 'grass';
+}
+
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 
 function level(value, fallback = 0) {
@@ -300,11 +324,15 @@ export function createAudio() {
     const locId = String(typeof currentLocation === 'string'
       ? currentLocation : currentLocation?.id ?? '').toLowerCase();
     if (elapsed > nextRadioAt && /radio|tower/.test(locId)) {
-      playRadioDrift(-0.35 + Math.random() * 0.7);
+      const src = locId.includes('tower')
+        ? LANDMARK_AUDIO_SOURCES.signalTower : LANDMARK_AUDIO_SOURCES.radioHouse;
+      playRadioDrift(-0.35 + Math.random() * 0.7, src);
       nextRadioAt = elapsed + 26 + Math.random() * 24;
     }
     if (!place.inside && elapsed > nextMooringAt && /landing|jetty|dock|pier/.test(locId)) {
-      playMooringCreak(-0.4 + Math.random() * 0.8);
+      const src = locId.includes('jetty')
+        ? LANDMARK_AUDIO_SOURCES.northJetty : LANDMARK_AUDIO_SOURCES.southMooring;
+      playMooringCreak(-0.4 + Math.random() * 0.8, src);
       nextMooringAt = elapsed + 34 + Math.random() * 32;
     }
   }
@@ -406,10 +434,75 @@ export function createAudio() {
     tone(218, 0.24, 0.018, 'triangle', 174);
   }
 
-  function playFootstep(surface = 'ground') {
-    const wet = /wet|mud|shore|gravel/.test(String(surface));
-    burst({ frequency: wet ? 1200 : 630, duration: 0.105, volume: wet ? 0.055 : 0.042 });
-    tone(92 + Math.random() * 15, 0.085, 0.012, 'sine', 55);
+  function spatialOutput(position, panFallback = 0, refDistance = 32, maxDistance = 520) {
+    if (position && typeof context?.createPanner === 'function') {
+      const panner = context.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = refDistance;
+      panner.maxDistance = maxDistance;
+      panner.rolloffFactor = 0.65;
+      if (panner.positionX) {
+        panner.positionX.value = position.x;
+        panner.positionY.value = position.y;
+        panner.positionZ.value = position.z;
+      } else {
+        panner.setPosition?.(position.x, position.y, position.z);
+      }
+      panner.connect(master);
+      return panner;
+    }
+    const stereo = typeof context?.createStereoPanner === 'function'
+      ? context.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(Number.isFinite(panFallback) ? panFallback : 0, -0.85, 0.85);
+      stereo.connect(master);
+      return stereo;
+    }
+    return master;
+  }
+
+  function setListener(x = 0, y = 0, z = 0, yaw = 0) {
+    const listener = context?.listener;
+    if (!listener || context.state === 'closed') return;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    if (listener.positionX) {
+      listener.positionX.value = x;
+      listener.positionY.value = y;
+      listener.positionZ.value = z;
+      listener.forwardX.value = fx;
+      listener.forwardY.value = 0;
+      listener.forwardZ.value = fz;
+      listener.upX.value = 0;
+      listener.upY.value = 1;
+      listener.upZ.value = 0;
+    } else {
+      listener.setPosition?.(x, y, z);
+      listener.setOrientation?.(fx, 0, fz, 0, 1, 0);
+    }
+  }
+
+  function playFootstep(surface = 'grass') {
+    const name = String(surface).toLowerCase();
+    const jitter = (Math.random() - 0.5) * 18;
+    if (name.includes('wood') || name.includes('pier') || name.includes('boardwalk')) {
+      burst({ frequency: 540, duration: 0.08, volume: 0.045 });
+      tone(142 + jitter, 0.095, 0.022, 'triangle', 74);
+    } else if (name.includes('concrete') || name.includes('floor') || name.includes('stone')) {
+      burst({ frequency: 1450, duration: 0.06, volume: 0.038, highpass: true });
+      tone(168 + jitter, 0.05, 0.015, 'sine', 96);
+    } else if (name.includes('gravel') || name.includes('road')) {
+      burst({ frequency: 1650, duration: 0.115, volume: 0.044, highpass: true });
+      burst({ frequency: 820, duration: 0.08, volume: 0.03 });
+      tone(98 + jitter * 0.5, 0.075, 0.01, 'sine', 62);
+    } else if (name.includes('wet') || name.includes('mud') || name.includes('shore')) {
+      burst({ frequency: 1200, duration: 0.11, volume: 0.055 });
+      tone(92 + jitter * 0.7, 0.085, 0.013, 'sine', 55);
+    } else {
+      burst({ frequency: 610, duration: 0.095, volume: 0.032 });
+      tone(86 + jitter * 0.5, 0.08, 0.009, 'sine', 52);
+    }
   }
 
   function playCreak() {
@@ -495,16 +588,10 @@ export function createAudio() {
     rumble.start(startAt, Math.random() * 1.6, 4.85);
   }
 
-  function playFoghorn(pan = -0.35) {
+  function playFoghorn(pan = -0.35, position = LANDMARK_AUDIO_SOURCES.lighthouseFoghorn) {
     if (!context || context.state !== 'running') return;
     // Distant two-tone nautical foghorn rolling across misty water.
-    const stereo = typeof context.createStereoPanner === 'function'
-      ? context.createStereoPanner() : null;
-    if (stereo) {
-      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : -0.35, -0.85, 0.85);
-      stereo.connect(master);
-    }
-    const output = stereo ?? master;
+    const output = spatialOutput(position, pan, 65, 900);
     const now = context.currentTime;
     const duration = 3.8;
     const filter = context.createBiquadFilter();
@@ -537,16 +624,10 @@ export function createAudio() {
     }
   }
 
-  function playBuoyBell(pan = 0.35) {
+  function playBuoyBell(pan = 0.35, position = LANDMARK_AUDIO_SOURCES.offshoreBuoy) {
     if (!context || context.state !== 'running') return;
     // Faint, weathered brass bell rocking on an offshore buoy.
-    const stereo = typeof context.createStereoPanner === 'function'
-      ? context.createStereoPanner() : null;
-    if (stereo) {
-      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : 0.35, -0.85, 0.85);
-      stereo.connect(master);
-    }
-    const output = stereo ?? master;
+    const output = spatialOutput(position, pan, 45, 700);
     const now = context.currentTime;
     const strikes = [0, 1.35 + Math.random() * 0.55];
     for (const offset of strikes) {
@@ -571,16 +652,10 @@ export function createAudio() {
     }
   }
 
-  function playRadioDrift(pan = 0) {
+  function playRadioDrift(pan = 0, position = LANDMARK_AUDIO_SOURCES.radioHouse) {
     if (!context || context.state !== 'running' || !noise) return;
     // Faint shortwave static sweep + distant 3-pulse carrier whisper near aerials.
-    const stereo = typeof context.createStereoPanner === 'function'
-      ? context.createStereoPanner() : null;
-    if (stereo) {
-      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : 0, -0.8, 0.8);
-      stereo.connect(master);
-    }
-    const output = stereo ?? master;
+    const output = spatialOutput(position, pan, 26, 260);
     const now = context.currentTime;
     const hiss = context.createBufferSource();
     hiss.buffer = noise;
@@ -612,16 +687,10 @@ export function createAudio() {
     }
   }
 
-  function playMooringCreak(pan = 0) {
+  function playMooringCreak(pan = 0, position = LANDMARK_AUDIO_SOURCES.southMooring) {
     if (!context || context.state !== 'running') return;
     // Low weathered timber/rope groan beside the landing pier.
-    const stereo = typeof context.createStereoPanner === 'function'
-      ? context.createStereoPanner() : null;
-    if (stereo) {
-      stereo.pan.value = clamp(Number.isFinite(pan) ? pan : 0, -0.8, 0.8);
-      stereo.connect(master);
-    }
-    const output = stereo ?? master;
+    const output = spatialOutput(position, pan, 18, 180);
     const now = context.currentTime;
     const duration = 0.9 + Math.random() * 0.45;
     const osc = context.createOscillator();
@@ -695,7 +764,7 @@ export function createAudio() {
     return closing.state === 'closed' ? Promise.resolve() : closing.close().catch(() => {});
   }
 
-  return { start, update, playInteraction, playRadio, playFootstep,
+  return { start, update, setListener, playInteraction, playRadio, playFootstep,
     playCreak, playFallStart, playFallImpact, playBirdCall, playThunder,
     playFoghorn, playBuoyBell, playRadioDrift, playMooringCreak, playPageTurn,
     setVehicleEngine, setVolume, setSeaVolume, setMuted, dispose };

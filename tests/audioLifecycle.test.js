@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createAudio } from '../src/audio.js';
+import { LANDMARK_AUDIO_SOURCES, classifyFootstepSurface, createAudio } from '../src/audio.js';
 
 class FakeParam {
   value = 0;
@@ -140,6 +140,65 @@ test('audio plays distant foghorn and buoy bell with stereo panning outdoors', a
     assert.ok(context.oscillatorCount >= beforeStation + 4,
       'radio drift and mooring creak should create their synthesized oscillators');
     assert.deepEqual(context.stereoPans.slice(-2).map((pan) => pan.value), [-0.2, 0.3]);
+  } finally {
+    await sound.dispose();
+    if (originalContext === undefined) delete globalThis.AudioContext;
+    else globalThis.AudioContext = originalContext;
+    globalThis.fetch = originalFetch;
+    if (originalDocument === undefined) delete globalThis.document;
+    else globalThis.document = originalDocument;
+  }
+});
+
+test('classifyFootstepSurface distinguishes wood, concrete, gravel, wet, and grass', () => {
+  assert.equal(classifyFootstepSurface({ onPier: true }), 'wood');
+  assert.equal(classifyFootstepSurface({ sheltered: true }), 'concrete');
+  assert.equal(classifyFootstepSurface({ onRoad: true, raining: false }), 'gravel');
+  assert.equal(classifyFootstepSurface({ onRoad: true, raining: true }), 'wet');
+  assert.equal(classifyFootstepSurface({ nearShore: true }), 'wet');
+  assert.equal(classifyFootstepSurface({}), 'grass');
+});
+
+test('audio uses 3D PannerNode coordinates and updates listener orientation when supported', async () => {
+  const originalContext = globalThis.AudioContext;
+  const originalFetch = globalThis.fetch;
+  const originalDocument = globalThis.document;
+  const panners = [];
+  class SpatialAudioContext extends FakeAudioContext {
+    constructor() {
+      super();
+      this.listener = {
+        positionX: new FakeParam(), positionY: new FakeParam(), positionZ: new FakeParam(),
+        forwardX: new FakeParam(), forwardY: new FakeParam(), forwardZ: new FakeParam(),
+        upX: new FakeParam(), upY: new FakeParam(), upZ: new FakeParam(),
+      };
+    }
+    createPanner() {
+      const panner = new FakeNode();
+      panner.positionX = new FakeParam();
+      panner.positionY = new FakeParam();
+      panner.positionZ = new FakeParam();
+      panners.push(panner);
+      return panner;
+    }
+  }
+  globalThis.AudioContext = SpatialAudioContext;
+  globalThis.fetch = () => Promise.reject(new Error('Asset unavailable in test'));
+  globalThis.document = { baseURI: 'http://localhost:4173/' };
+  const sound = createAudio();
+  try {
+    assert.equal(await sound.start(), true);
+    const context = FakeAudioContext.instances.at(-1);
+    sound.setListener(10, 5, 270, 0);
+    assert.equal(context.listener.positionX.value, 10);
+    assert.equal(context.listener.forwardZ.value, -1);
+    sound.playFoghorn();
+    assert.equal(panners.length, 1);
+    assert.equal(panners[0].positionX.value, LANDMARK_AUDIO_SOURCES.lighthouseFoghorn.x);
+    assert.equal(panners[0].positionZ.value, LANDMARK_AUDIO_SOURCES.lighthouseFoghorn.z);
+    for (const surface of ['wood', 'concrete', 'gravel', 'wet', 'grass']) {
+      sound.playFootstep(surface);
+    }
   } finally {
     await sound.dispose();
     if (originalContext === undefined) delete globalThis.AudioContext;

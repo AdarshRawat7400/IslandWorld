@@ -4,6 +4,7 @@ import {
   DEFAULT_TRACK,
   PIANO_TRACK_URL,
   createMusic,
+  formatLocalTrackTitle,
   musicTargetVolume,
   parseMusicManifest,
   pickPlaylistForMood,
@@ -112,6 +113,44 @@ test('music loads multi-track manifest and advances to mood-matching tracks on e
     assert.equal(music.getTrackInfo().id, 'squall');
     const next = music.nextTrack();
     assert.equal(next.id, 'night');
+  } finally {
+    await music.dispose();
+    if (originalAudio === undefined) delete globalThis.Audio;
+    else globalThis.Audio = originalAudio;
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('music loads local OST files, cycles prev/next, protects from manifest overwrite, and revokes URLs', async () => {
+  const originalAudio = globalThis.Audio;
+  const originalFetch = globalThis.fetch;
+  globalThis.Audio = FakeAudio;
+  globalThis.fetch = () => Promise.resolve({
+    ok: true,
+    json: () => Promise.resolve({
+      tracks: [{ id: 'remote', file: 'remote.ogg', moods: ['all'] }],
+    }),
+  });
+  let seq = 0;
+  const revoked = [];
+  const music = createMusic({
+    createObjectUrl: (file) => `blob:local-${++seq}-${file.name}`,
+    revokeObjectUrl: (url) => revoked.push(url),
+  });
+  try {
+    assert.equal(formatLocalTrackTitle('01_harbor-fog.mp3'), '01 harbor fog');
+    const loaded = music.loadLocalFiles([{ name: '01_harbor-fog.mp3' }, { name: '02_lighthouse.ogg' }]);
+    assert.equal(loaded.length, 2);
+    assert.equal(music.getTrackInfo().local, true);
+    assert.equal(music.getTrackInfo().title, '01 harbor fog');
+    await music.start();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(music.getTrackInfo().local, true, 'manifest fetch must not overwrite local OST queue');
+    assert.equal(music.nextTrack().title, '02 lighthouse');
+    assert.equal(music.previousTrack().title, '01 harbor fog');
+    assert.equal(music.clearLocalTracks(), true);
+    assert.equal(revoked.length, 2);
+    assert.equal(music.getTrackInfo().local, false);
   } finally {
     await music.dispose();
     if (originalAudio === undefined) delete globalThis.Audio;

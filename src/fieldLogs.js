@@ -189,6 +189,7 @@ export function createFieldLogTracker(storage = globalThis.localStorage) {
     get discovered() { return discovered; },
     get count() { return discovered.size; },
     get total() { return FIELD_LOGS.length; },
+    get isComplete() { return discovered.size >= FIELD_LOGS.length; },
     has(id) { return discovered.has(id); },
     markRead(id) {
       if (!FIELD_LOGS.some((entry) => entry.id === id)) return false;
@@ -198,6 +199,11 @@ export function createFieldLogTracker(storage = globalThis.localStorage) {
         saveDiscoveredLogs(discovered, storage);
       }
       return isNew;
+    },
+    reset() {
+      discovered.clear();
+      saveDiscoveredLogs(discovered, storage);
+      return true;
     },
     nearby(x, z, maxDistance = 3.2) {
       let best = null;
@@ -311,6 +317,12 @@ export function createFieldLogWorld(scene, groundHeight, { storage = globalThis.
     return isNew;
   }
 
+  function reset() {
+    tracker.reset();
+    syncMarkerMaterials();
+    return true;
+  }
+
   function dispose() {
     scene.remove(group);
     postGeo.dispose();
@@ -332,9 +344,11 @@ export function createFieldLogWorld(scene, groundHeight, { storage = globalThis.
     get discovered() { return tracker.discovered; },
     get count() { return tracker.count; },
     get total() { return tracker.total; },
+    get isComplete() { return tracker.isComplete; },
     has: (id) => tracker.has(id),
     nearby: (x, z, maxDistance = 3.2) => tracker.nearby(x, z, maxDistance),
     markRead,
+    reset,
     update,
     dispose,
   };

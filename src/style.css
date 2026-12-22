@@ -123,30 +123,120 @@ body.native-android .screen-card, body.native-android .panel-card {
 
 body.cinematic-capture #compass-hud,
 body.cinematic-capture #dialogue-bar,
-body.cinematic-capture #log-panel { display: none !important; }
+body.cinematic-capture #log-panel,
+body.cinematic-capture #journal-panel,
+body.cinematic-capture #waypoint-hud,
+body.cinematic-capture #film-grain,
+body.cinematic-capture #rain-lens { display: none !important; }
 
 body.mood-noir #game canvas {
-  filter: saturate(0.84) contrast(1.06) brightness(0.97);
-  transition: filter 600ms ease;
+  filter: saturate(0.80) contrast(1.09) brightness(0.96) hue-rotate(-3deg);
+  transition: filter 700ms ease;
 }
 body.mood-natural #game canvas {
   filter: none;
-  transition: filter 600ms ease;
+  transition: filter 700ms ease;
+}
+
+.screen-card {
+  position: relative;
+  max-height: calc(100dvh - 48px);
+  overflow-y: auto;
+  border: 1px solid #d6bc8d38;
+  background: linear-gradient(155deg, rgba(14, 30, 38, 0.88) 0%, rgba(7, 17, 23, 0.90) 100%);
+  box-shadow: 0 32px 110px #000b, inset 0 1px 0 rgba(235, 212, 165, 0.14);
+}
+.screen-card h1 {
+  text-shadow: 0 8px 34px rgba(0, 0, 0, 0.55);
+}
+.screen-card h1 em {
+  background: linear-gradient(180deg, #f3e0b6 0%, #c8a86f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
 }
 
 #vignette {
   background:
-    radial-gradient(ellipse at center, transparent var(--vignette-stop, 44%), rgba(5, 13, 19, var(--vignette-alpha, 0.54)) 100%),
+    radial-gradient(ellipse at center, transparent var(--vignette-stop, 44%), rgba(4, 12, 18, var(--vignette-alpha, 0.56)) 100%),
     rgba(210, 228, 240, var(--lightning-flash, 0));
   transition: background 120ms linear;
 }
+
+#film-grain {
+  position: fixed;
+  inset: -12%;
+  z-index: 3;
+  pointer-events: none;
+  opacity: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  background-repeat: repeat;
+  mix-blend-mode: overlay;
+  transition: opacity 600ms ease;
+}
+body.mood-noir #film-grain {
+  opacity: 0.085;
+  animation: grainShift 0.55s steps(4) infinite;
+}
+@keyframes grainShift {
+  0% { transform: translate(0, 0); }
+  25% { transform: translate(-1.5%, 1%); }
+  50% { transform: translate(1%, -1.5%); }
+  75% { transform: translate(1.5%, 1.5%); }
+  100% { transform: translate(0, 0); }
+}
+
+#rain-lens {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  opacity: var(--rain-lens-opacity, 0);
+  background:
+    radial-gradient(circle 28px at 8% 18%, rgba(220, 236, 242, 0.16), transparent 68%),
+    radial-gradient(circle 18px at 14% 46%, rgba(220, 236, 242, 0.13), transparent 70%),
+    radial-gradient(circle 34px at 92% 24%, rgba(220, 236, 242, 0.15), transparent 68%),
+    radial-gradient(circle 22px at 86% 68%, rgba(220, 236, 242, 0.12), transparent 70%),
+    radial-gradient(circle 16px at 19% 82%, rgba(220, 236, 242, 0.14), transparent 70%),
+    linear-gradient(108deg, rgba(160, 188, 198, 0.08) 0%, transparent 18%, transparent 82%, rgba(160, 188, 198, 0.08) 100%);
+  transition: opacity 380ms ease;
+}
+body.mood-natural #rain-lens { opacity: 0 !important; }
+
+#journal-button {
+  pointer-events: auto;
+  border: 1px solid #dfc38e66;
+  background: #0a1a20b5;
+  color: #f0e3c6;
+  padding: .48rem .7rem;
+  letter-spacing: .1em;
+}
+#journal-button:hover { background: #142b33d8; }
+#journal-count { color: #dfc38e; }
+body.touch-ui #journal-button { display: none; }
+
+#waypoint-hud {
+  position: absolute;
+  top: 84px;
+  left: 26px;
+  padding: .24rem .55rem;
+  border-left: 2px solid #f2cf84;
+  background: rgba(8, 21, 27, 0.65);
+  color: #f0e3c6;
+  font-size: .64rem;
+  font-weight: 600;
+  letter-spacing: .15em;
+  text-transform: uppercase;
+  text-shadow: 0 2px 10px #061117;
+}
+body.touch-ui #waypoint-hud { top: calc(54px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left)); font-size: 9px; }
 
 #compass-hud {
   position: absolute;
   top: 18px;
   left: 50%;
   transform: translateX(-50%);
-  width: min(320px, 46vw);
+  width: min(330px, 46vw);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -157,10 +247,10 @@ body.mood-natural #game canvas {
 .compass-track {
   position: relative;
   width: 100%;
-  height: 20px;
+  height: 22px;
   overflow: hidden;
-  border-bottom: 1px solid #d6c39744;
-  background: linear-gradient(90deg, transparent, #08151b68 25%, #08151b68 75%, transparent);
+  border-bottom: 1px solid #d6c3974c;
+  background: linear-gradient(90deg, transparent, #08151b7a 22%, #08151b7a 78%, transparent);
 }
 .compass-center {
   position: absolute;
@@ -173,7 +263,7 @@ body.mood-natural #game canvas {
 }
 .compass-tick {
   position: absolute;
-  top: 2px;
+  top: 3px;
   transform: translateX(-50%);
   color: #b7c6c5bf;
   font-size: .58rem;
@@ -197,8 +287,17 @@ body.mood-natural #game canvas {
   opacity: 1;
   font-size: .72rem;
 }
+.compass-pin-pip {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  color: #9be0dc;
+  font-size: .68rem;
+  filter: drop-shadow(0 0 6px #78d2cdcc);
+}
+.compass-pin-pip.clamped { opacity: .6; }
 .compass-readout {
-  color: #d6bc8dcc;
+  color: #d6bc8dd6;
   font-size: .6rem;
   font-weight: 600;
   letter-spacing: .2em;
@@ -209,18 +308,72 @@ body.touch-ui #compass-hud {
 }
 body.touch-ui .compass-readout { display: none; }
 
+.ost-bar {
+  margin: .35rem 0 .7rem;
+  padding: .75rem .85rem;
+  border: 1px solid #d6bc8d35;
+  background: rgba(8, 20, 26, 0.56);
+}
+.ost-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: .5rem;
+}
+.ost-label {
+  color: #aab9b6;
+  font-size: .66rem;
+  font-weight: 600;
+  letter-spacing: .16em;
+}
+#ost-track-name {
+  color: #f0e2c3;
+  font-size: .74rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 280px;
+}
+.ost-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ost-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: .36rem .64rem;
+  border: 1px solid #d6bc8d58;
+  background: #102128;
+  color: #efe4cb;
+  font-size: .66rem;
+  font-weight: 600;
+  letter-spacing: .12em;
+  cursor: pointer;
+}
+.ost-btn:hover { background: #1a343f; border-color: #e4c993; }
+.ost-upload { background: #26383a; }
+.ost-hint {
+  margin: .45rem 0 0;
+  color: #8ea29f;
+  font-size: .66rem;
+  line-height: 1.45;
+}
+
 #dialogue-bar {
   position: absolute;
   left: 50%;
   bottom: 128px;
   transform: translateX(-50%);
   max-width: min(600px, 86vw);
-  padding: .75rem 1.25rem;
+  padding: .78rem 1.25rem;
   border-left: 2px solid #dfc38e;
-  background: linear-gradient(90deg, #0b1920e8, #0f2229d8);
+  background: linear-gradient(90deg, #0b1920ec, #0f2229dc);
   color: #f1ede2;
   font: 400 .92rem/1.48 'Libre Baskerville', Georgia, serif;
-  box-shadow: 0 12px 32px #0006;
+  box-shadow: 0 12px 32px #0007;
   text-align: left;
 }
 #dialogue-bar .speaker {
@@ -246,11 +399,27 @@ body.touch-ui .compass-readout { display: none; }
   letter-spacing: .16em;
   text-transform: uppercase;
 }
+#map-content svg [data-pin-label] { cursor: pointer; }
+#map-content svg [data-pin-label]:hover circle { filter: drop-shadow(0 0 5px #fff3cf); }
+.map-pin-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: .65rem;
+  padding: .45rem .65rem;
+  border: 1px solid #7ea0a233;
+  background: rgba(8, 20, 26, 0.55);
+  color: #c2d4d2;
+  font-size: .7rem;
+  letter-spacing: .06em;
+}
 .map-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
-  margin-top: .75rem;
+  margin-top: .65rem;
   color: #b8c7c4;
   font-size: .68rem;
   letter-spacing: .08em;
@@ -263,6 +432,7 @@ body.touch-ui .compass-readout { display: none; }
   border-radius: 50%;
 }
 .legend-dot.player { background: #fff4c5; box-shadow: 0 0 0 2px #102128; }
+.legend-dot.pin { background: #9be0dc; box-shadow: 0 0 6px #78d2cd; }
 .legend-dot.unread { background: #f2cf84; border: 1px solid #fff3cf; }
 .legend-dot.read { background: #7ca2a6; }
 .legend-dot.site { background: #e7d7ac; opacity: .75; }
@@ -273,6 +443,76 @@ body.touch-ui .compass-readout { display: none; }
   background: linear-gradient(160deg, #16242af5 0%, #0d1b22f7 100%);
   box-shadow: 0 28px 90px #000b;
 }
+.journal-card {
+  width: min(820px, 100%);
+  border-color: #d6bc8d52;
+  background: linear-gradient(160deg, #132229f7 0%, #0b181ff8 100%);
+  box-shadow: 0 28px 90px #000b;
+}
+.journal-complete {
+  margin: .3rem 0 .85rem;
+  padding: .5rem .8rem;
+  border: 1px solid #dfc38e80;
+  background: rgba(223, 195, 142, 0.14);
+  color: #f6e6c3;
+  font-size: .68rem;
+  font-weight: 600;
+  letter-spacing: .18em;
+  text-align: center;
+}
+.journal-grid {
+  display: grid;
+  grid-template-columns: 230px 1fr;
+  gap: 16px;
+  min-height: 290px;
+  margin-top: .6rem;
+}
+.journal-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 52vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+.journal-item {
+  width: 100%;
+  padding: .58rem .7rem;
+  border: 1px solid #b7c5bb26;
+  background: rgba(12, 26, 32, 0.72);
+  color: #cdd8d3;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.journal-item small {
+  color: #d6bc8d;
+  font-size: .58rem;
+  letter-spacing: .16em;
+}
+.journal-item.locked { opacity: .56; }
+.journal-item.locked small { color: #8da2a2; }
+.journal-item.active {
+  border-color: #dfc38e;
+  background: rgba(223, 195, 142, 0.12);
+}
+.journal-reader {
+  padding: 1rem 1.15rem;
+  border: 1px solid #d6bc8d28;
+  background: rgba(8, 19, 24, 0.56);
+  max-height: 52vh;
+  overflow-y: auto;
+}
+.journal-reader h3 {
+  margin: .15rem 0 .5rem;
+  font: 400 1.25rem 'Libre Baskerville', Georgia, serif;
+  color: #f4ebd5;
+}
+@media (max-width: 700px) {
+  .journal-grid { grid-template-columns: 1fr; }
+}
+
 .log-meta {
   display: flex;
   flex-wrap: wrap;
@@ -301,6 +541,7 @@ body.touch-ui .compass-readout { display: none; }
 .log-body p { margin: 0 0 .85rem; }
 .log-foot {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
   margin-top: 1.1rem;
@@ -313,4 +554,5 @@ body.touch-ui .compass-readout { display: none; }
   text-transform: uppercase;
 }
 .log-foot span:first-child { color: #dfc38e; }
+
 

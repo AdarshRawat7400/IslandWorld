@@ -87,7 +87,16 @@ export function musicTargetVolume(volume, muted, plan, trackGain = 1) {
   return muted ? 0 : clamp(MAX_PIANO_GAIN * clamp(volume) * plan.level * clamp(trackGain, 0, 1.5));
 }
 
-export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
+/** Convert a local audio filename into a clean display title. */
+export function formatLocalTrackTitle(filename = '') {
+  const base = String(filename).replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return base || 'Local Track';
+}
+
+export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL,
+  createObjectUrl = (file) => globalThis.URL?.createObjectURL?.(file),
+  revokeObjectUrl = (url) => globalThis.URL?.revokeObjectURL?.(url),
+} = {}) {
   let track = null;
   let started = false;
   let muted = false;
@@ -95,37 +104,105 @@ export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
   let currentLevel = 0;
   let inputs = {};
   let playlist = [DEFAULT_TRACK];
+  let basePlaylist = [DEFAULT_TRACK];
+  let localUrls = [];
+  let usingLocal = false;
   let trackIndex = 0;
   let activeTrack = DEFAULT_TRACK;
   let manifestLoaded = false;
   let manifestPromise = null;
+  const trackListeners = new Set();
+
+  function emitTrackChange() {
+    const info = getTrackInfo();
+    for (const listener of trackListeners) listener(info);
+  }
+
+  function revokeLocalUrls() {
+    for (const url of localUrls) {
+      try { revokeObjectUrl?.(url); } catch { /* ignore */ }
+    }
+    localUrls = [];
+  }
 
   function selectTrack(index, autoPlay = false) {
     if (!playlist.length) return null;
     trackIndex = ((index % playlist.length) + playlist.length) % playlist.length;
     activeTrack = playlist[trackIndex];
-    if (!track) return activeTrack;
-    const targetSrc = activeTrack.url;
-    if (track.src !== targetSrc && track.getAttribute?.('src') !== targetSrc) {
-      track.src = targetSrc;
-      track.load?.();
+    if (track) {
+      const targetSrc = activeTrack.url;
+      if (track.src !== targetSrc && track.getAttribute?.('src') !== targetSrc) {
+        track.src = targetSrc;
+        track.load?.();
+      }
+      track.loop = playlist.length === 1;
+      if (autoPlay && started && !muted && volume > 0) {
+        try {
+          Promise.resolve(track.play()).catch(() => {});
+        } catch { /* Autoplay blocked or unsupported. */ }
+      }
     }
-    track.loop = playlist.length === 1;
-    if (autoPlay && started && !muted && volume > 0) {
-      try {
-        Promise.resolve(track.play()).catch(() => {});
-      } catch { /* Autoplay blocked or unsupported. */ }
-    }
+    emitTrackChange();
     return activeTrack;
   }
 
   function nextTrack() {
     if (playlist.length <= 1) return activeTrack;
+    if (usingLocal) return selectTrack(trackIndex + 1, true);
     const candidates = pickPlaylistForMood(playlist, inputs);
     const currentInCandidates = candidates.findIndex((item) => item.id === activeTrack.id);
     const chosen = candidates[(currentInCandidates + 1) % candidates.length];
     const nextIdx = playlist.findIndex((item) => item.id === chosen.id);
     return selectTrack(nextIdx >= 0 ? nextIdx : trackIndex + 1, true);
+  }
+
+  function previousTrack() {
+    if (playlist.length <= 1) return activeTrack;
+    return selectTrack(trackIndex - 1, true);
+  }
+
+  function loadLocalFiles(files) {
+    const list = Array.from(files || []).filter((file) => file && typeof file === 'object');
+    const created = [];
+    const nextPlaylist = [];
+    for (let i = 0; i < list.length; i += 1) {
+      const file = list[i];
+      const url = createObjectUrl?.(file);
+      if (!url) continue;
+      created.push(url);
+      nextPlaylist.push(Object.freeze({
+        id: `local-${i + 1}`,
+        title: formatLocalTrackTitle(file.name),
+        url,
+        moods: Object.freeze(['all']),
+        gain: 1,
+        local: true,
+      }));
+    }
+    if (!nextPlaylist.length) return [];
+    revokeLocalUrls();
+    localUrls = created;
+    usingLocal = true;
+    playlist = nextPlaylist;
+    if (track) track.loop = playlist.length === 1;
+    selectTrack(0, started && !muted && volume > 0);
+    return [...playlist];
+  }
+
+  function clearLocalTracks() {
+    if (!usingLocal) return false;
+    revokeLocalUrls();
+    usingLocal = false;
+    playlist = basePlaylist.length ? basePlaylist : [DEFAULT_TRACK];
+    selectTrack(0, started && !muted && volume > 0);
+    return true;
+  }
+
+  function onTrackChange(listener) {
+    if (typeof listener !== 'function') return () => {};
+    trackListeners.add(listener);
+    listener(getTrackInfo());
+    return () => trackListeners.delete(listener);
   }
 
   function ensureManifest() {
@@ -140,7 +217,9 @@ export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
       })
       .then((json) => {
         manifestLoaded = true;
-        playlist = parseMusicManifest(json);
+        basePlaylist = parseMusicManifest(json);
+        if (usingLocal) return playlist;
+        playlist = basePlaylist;
         if (track) {
           track.loop = playlist.length === 1;
           const matching = pickPlaylistForMood(playlist, inputs);
@@ -149,6 +228,7 @@ export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
             selectTrack(idx >= 0 ? idx : 0, started && !muted && volume > 0);
           }
         }
+        emitTrackChange();
         return playlist;
       })
       .catch(() => {
@@ -240,11 +320,14 @@ export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
       url: activeTrack.url,
       index: trackIndex,
       count: playlist.length,
+      local: Boolean(usingLocal),
     });
   }
 
   function dispose() {
     started = false;
+    revokeLocalUrls();
+    trackListeners.clear();
     if (track) {
       track.pause();
       track.removeAttribute('src');
@@ -256,5 +339,8 @@ export function createMusic({ manifestUrl = MUSIC_MANIFEST_URL } = {}) {
     return Promise.resolve();
   }
 
-  return { start, update, nextTrack, getTrackInfo, setMuted, setVolume, dispose };
+  return {
+    start, update, nextTrack, previousTrack, loadLocalFiles, clearLocalTracks,
+    onTrackChange, getTrackInfo, setMuted, setVolume, dispose,
+  };
 }
