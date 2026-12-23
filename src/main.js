@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { createWorld } from './world.js';
 import { createDynamicWeather } from './dynamicWeather.js';
 import { INLAND_LAKE } from './inlandLake.js';
-import { SITES } from './worldSites.js';
+import { SITES, formatSiteBanner } from './worldSites.js';
 import { createEnvironmentStructures } from './environmentStructures.js';
 import { detectRenderEnvironment, selectRenderProfile } from './renderQuality.js';
 import { createRoads, isRoad, ROAD_ROUTES } from './roads.js';
@@ -30,8 +30,15 @@ import { createMusic, DEFAULT_MUSIC_VOLUME } from './music.js';
 import { createAmbienceScore, DEFAULT_SCORE_VOLUME, AMBIENCE_MODES } from './ambienceScore.js';
 import { createFieldLogWorld } from './fieldLogs.js';
 import { createCompassHud, headingDegreesFromYaw } from './compassHud.js';
-import { createAtmosphereMood, VISUAL_MOODS, DEFAULT_VISUAL_MOOD } from './atmosphereMood.js';
+import {
+  createAtmosphereMood,
+  computeGaleSway,
+  computeVitalOverlay,
+  VISUAL_MOODS,
+  DEFAULT_VISUAL_MOOD,
+} from './atmosphereMood.js';
 import { createAtmosphereVisuals } from './atmosphereVisuals.js';
+import { createHudCache } from './hudCache.js';
 import { createDroneView } from './droneView.js';
 import { createCinematicCapture } from './cinematicCapture.js';
 import { createShowcaseRecording } from './showcaseRecording.js';
@@ -270,8 +277,14 @@ try {
     activeWaypoint = savedPin;
   }
 } catch { /* ignore storage errors */ }
+const hudCache = createHudCache($);
 let subtitlesEnabled = settings.subtitles !== 'off';
 let dialogueUntil = 0;
+let placeBannerUntil = 0;
+let immersionHudHidden = false;
+let fpsEnabled = settings.fps === 'on';
+let fpsFrames = 0;
+let fpsWindowStart = performance.now();
 let lastAmbienceTension = 0.35;
 let muted = false;
 let nativeLifecycle = null;
@@ -403,9 +416,24 @@ function tryPlayerStep(x, z) {
 }
 
 function showToast(message, milliseconds = 2600) {
-  $('toast').textContent = message;
-  $('toast').hidden = false;
+  const toast = hudCache.el('toast');
+  if (!toast) return;
+  toast.textContent = message;
+  hudCache.setHidden('toast', false);
   toastUntil = performance.now() + milliseconds;
+}
+function showPlaceBanner(site, milliseconds = 4400) {
+  const formatted = formatSiteBanner(site);
+  if (!formatted) return;
+  hudCache.setText('place-banner-title', formatted.title);
+  hudCache.setText('place-banner-sub', formatted.subtitle);
+  hudCache.setHidden('place-banner', false);
+  placeBannerUntil = performance.now() + milliseconds;
+}
+function toggleImmersionHud() {
+  immersionHudHidden = !immersionHudHidden;
+  document.body.classList.toggle('immersion-hud-hidden', immersionHudHidden);
+  showToast(immersionHudHidden ? 'CLEAN HUD · P TO RESTORE' : 'HUD RESTORED', 1900);
 }
 
 function nearestSite(x, z) {
@@ -434,12 +462,16 @@ timeSelect.value = ['auto', 'dawn', 'noon', 'dusk', 'night'].includes(queryTime)
   ? queryTime : ['auto', 'dawn', 'noon', 'dusk', 'night'].includes(settings.time)
     ? settings.time : 'auto';
 const moodSelect = $('mood-select');
+const qualitySelect = $('quality-select');
+const fpsSelect = $('fps-select');
 const ambienceSelect = $('ambience-select');
 const subtitlesSelect = $('subtitles-select');
 const scoreSlider = $('score-volume');
 const musicSlider = $('music-volume');
 const seaSlider = $('sea-volume');
 moodSelect.value = VISUAL_MOODS.includes(settings.mood) ? settings.mood : DEFAULT_VISUAL_MOOD;
+qualitySelect.value = ['auto', 'high', 'balanced', 'performance'].includes(settings.quality) ? settings.quality : 'auto';
+fpsSelect.value = settings.fps === 'on' ? 'on' : 'off';
 ambienceSelect.value = AMBIENCE_MODES.includes(settings.ambience) ? settings.ambience : 'noir';
 subtitlesSelect.value = settings.subtitles === 'off' ? 'off' : 'on';
 scoreSlider.value = Number.isFinite(Number(settings.score)) ? clamp(Number(settings.score), 0, 100)
@@ -447,10 +479,18 @@ scoreSlider.value = Number.isFinite(Number(settings.score)) ? clamp(Number(setti
 musicSlider.value = Number.isFinite(Number(settings.music)) ? clamp(Number(settings.music), 0, 100)
   : DEFAULT_MUSIC_VOLUME * 100;
 seaSlider.value = Number.isFinite(Number(settings.sea)) ? clamp(Number(settings.sea), 0, 100) : 100;
+function effectivePixelRatioCap() {
+  if (qualitySelect.value === 'high') return 2.0;
+  if (qualitySelect.value === 'balanced') return 1.25;
+  if (qualitySelect.value === 'performance') return 0.85;
+  return renderProfile.pixelRatioCap;
+}
 function storeSettings() {
   try { localStorage.setItem(settingsKey, JSON.stringify({
     weather: weatherSelect.value, time: timeSelect.value,
     mood: moodSelect.value,
+    quality: qualitySelect.value,
+    fps: fpsSelect.value,
     ambience: ambienceSelect.value,
     subtitles: subtitlesSelect.value,
     score: Number(scoreSlider.value),
@@ -462,7 +502,12 @@ function syncSettings() {
   $('music-value').textContent = `${musicSlider.value}%`;
   $('sea-value').textContent = `${seaSlider.value}%`;
   subtitlesEnabled = subtitlesSelect.value !== 'off';
-  if (!subtitlesEnabled) $('dialogue-bar').hidden = true;
+  if (!subtitlesEnabled) hudCache.setHidden('dialogue-bar', true);
+  fpsEnabled = fpsSelect.value === 'on';
+  hudCache.setHidden('fps-hud', !fpsEnabled);
+  if (!captureEnabled) {
+    renderer.setPixelRatio(Math.min(devicePixelRatio, effectivePixelRatioCap()));
+  }
   atmosphereMood.setMood(moodSelect.value);
   document.body.classList.toggle('mood-noir', moodSelect.value === 'noir');
   document.body.classList.toggle('mood-natural', moodSelect.value === 'natural');
@@ -475,6 +520,14 @@ function syncSettings() {
   sound.setSeaVolume(Number(seaSlider.value) / 100);
   storeSettings();
 }
+qualitySelect.addEventListener('change', () => {
+  syncSettings();
+  showToast(`QUALITY · ${qualitySelect.selectedOptions[0].textContent.toUpperCase()}`);
+});
+fpsSelect.addEventListener('change', () => {
+  syncSettings();
+  showToast(fpsEnabled ? 'FPS COUNTER ON' : 'FPS COUNTER OFF');
+});
 music.onTrackChange((info) => {
   const nameEl = $('ost-track-name');
   if (nameEl) nameEl.textContent = info.count > 1 ? `${info.title} (${info.index + 1}/${info.count})` : info.title;
@@ -2089,6 +2142,7 @@ window.addEventListener('keydown', (event) => {
   if (event.repeat) return;
   if (event.code === 'KeyM') { openMap(); return; }
   if (event.code === 'KeyJ') { openJournal(); return; }
+  if (event.code === 'KeyP') { toggleImmersionHud(); return; }
   if (event.code === 'KeyG') { toggleDrone(); return; }
   if (event.code === 'KeyE') { interact(); return; }
   if (['Tab', 'KeyQ'].includes(event.code) && roomCombatReady()) {
@@ -2224,7 +2278,7 @@ window.addEventListener('resize', () => {
   if (captureEnabled) { refreshTouchUi(); return; }
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
-  renderer.setPixelRatio(Math.min(devicePixelRatio, renderProfile.pixelRatioCap));
+  renderer.setPixelRatio(Math.min(devicePixelRatio, effectivePixelRatioCap()));
   renderer.setSize(innerWidth, innerHeight);
   refreshTouchUi();
 });
@@ -2316,6 +2370,8 @@ renderer.domElement.addEventListener('webglcontextlost', (event) => {
   void voiceChat.setMuted(true);
   releaseAllGameInput();
   openMenu();
+  if (logOpen) closeFieldLog();
+  if (journalOpen) closeJournal();
   if (mapOpen) closeMap();
   if (!graphicsRecovery) {
     graphicsRecovery = document.createElement('section');
@@ -2545,11 +2601,18 @@ function frame(now) {
       camera.updateProjectionMatrix();
     }
   }
-  $('stamina-hud').hidden = !walkingActive || (movementState.stamina >= 99.5 && !movementState.sprinting);
-  $('stamina-fill').style.width = `${movementState.stamina}%`;
-  $('stamina-hud').classList.toggle('exhausted', movementState.exhausted);
-  $('stamina-label').textContent = movementState.exhausted ? 'RECOVERING' : 'STAMINA';
-  $('stamina-meter').setAttribute('aria-valuenow', String(Math.round(movementState.stamina)));
+  const hideStamina = !walkingActive || (movementState.stamina >= 99.5 && !movementState.sprinting);
+  hudCache.setHidden('stamina-hud', hideStamina);
+  if (!hideStamina) {
+    hudCache.setStyleProp('stamina-fill', 'width', `${movementState.stamina.toFixed(1)}%`);
+    hudCache.el('stamina-hud')?.classList.toggle('exhausted', movementState.exhausted);
+    hudCache.setText('stamina-label', movementState.exhausted ? 'RECOVERING' : 'STAMINA');
+    const meterVal = String(Math.round(movementState.stamina));
+    const meterEl = hudCache.el('stamina-meter');
+    if (meterEl && meterEl.getAttribute('aria-valuenow') !== meterVal) {
+      meterEl.setAttribute('aria-valuenow', meterVal);
+    }
+  }
 
   if (roomState.room && started) {
     const pose = drone.active ? drone.pose() : null;
@@ -2657,7 +2720,7 @@ function frame(now) {
     ? 'lake' : near.site?.id || 'shore';
   sound.update(dt, { wind: clamp(climate.windSpeed / 20, 0, 1),
     rain: climate.rain, storm: weather === 'storm' ? 1 : 0.2 * climate.rain },
-  { id: currentSiteId, indoors: sheltered });
+  { id: currentSiteId, indoors: sheltered, inVehicle: Boolean(driving.active) });
   if (faunaCue.birdCalls) sound.playBirdCall(faunaCue.nearestBirdDistance);
   const anyOverlayOpen = menuOpen || mapOpen || logOpen || journalOpen;
   const scorePlan = ambienceScore.update(dt, {
@@ -2684,23 +2747,45 @@ function frame(now) {
     tension: lastAmbienceTension,
     camera,
     mood: moodState.mood,
+    sheltered: sheltered || Boolean(driving.active),
+    active: active && !cinematicCapture?.active,
   });
   const desiredExposure = moodState.mood === 'noir'
     ? 1.24 - clamp(climate.night * 0.05 + (weather === 'storm' ? 0.04 : 0), 0, 0.08)
     : 1.25;
   renderer.toneMappingExposure += (desiredExposure - renderer.toneMappingExposure) * Math.min(1, dt * 1.5);
-  const vignetteEl = $('vignette');
-  vignetteEl.style.setProperty('--vignette-alpha', moodState.darkness.toFixed(3));
-  vignetteEl.style.setProperty('--vignette-stop', `${moodState.innerStopPct}%`);
-  vignetteEl.style.setProperty('--lightning-flash', (moodState.flash * 0.14).toFixed(3));
-  const rainLensEl = $('rain-lens');
-  const rainLensOpacity = !sheltered && moodState.mood === 'noir'
+  hudCache.setStyleProp('vignette', '--vignette-alpha', moodState.darkness.toFixed(3));
+  hudCache.setStyleProp('vignette', '--vignette-stop', `${moodState.innerStopPct}%`);
+  hudCache.setStyleProp('vignette', '--lightning-flash', (moodState.flash * 0.14).toFixed(3));
+  const rainLensOpacity = !sheltered && !driving.active && moodState.mood === 'noir'
     ? clamp(climate.rain * 0.72 + (weather === 'storm' ? 0.22 : 0), 0, 0.85) : 0;
-  rainLensEl.style.setProperty('--rain-lens-opacity', rainLensOpacity.toFixed(3));
-  if (active && !driving.active && !drone.active && !cinematicCapture?.active
-    && (Math.abs(moodState.shakePitch) > 1e-5 || Math.abs(moodState.shakeRoll) > 1e-5)) {
-    camera.rotation.x += moodState.shakePitch;
-    camera.rotation.z += moodState.shakeRoll;
+  hudCache.setStyleProp('rain-lens', '--rain-lens-opacity', rainLensOpacity.toFixed(3));
+
+  const currentHp = roomState.room ? (roomState.self?.health ?? 100) : soloHealth;
+  const vitals = computeVitalOverlay({
+    health: started && !anyOverlayOpen ? currentHp : 100,
+    exhausted: Boolean(active && movementState.exhausted),
+    elapsed,
+  });
+  hudCache.setStyleProp('vital-vignette', '--injury-alpha', vitals.injuryAlpha.toFixed(3));
+  hudCache.setStyleProp('vital-vignette', '--fatigue-alpha', vitals.fatigueAlpha.toFixed(3));
+  if (active && !cinematicCapture?.active && (vitals.injuryAlpha > 0.08 || vitals.fatigueAlpha > 0.1)) {
+    sound.playHeartbeat(Math.max(vitals.injuryAlpha * 2.1, vitals.fatigueAlpha * 1.8));
+  }
+
+  if (active && !driving.active && !drone.active && !cinematicCapture?.active) {
+    const gale = computeGaleSway({
+      elapsed,
+      windSpeed: climate.windSpeed,
+      sheltered,
+      aiming: combat.aiming,
+    });
+    const totalPitch = moodState.shakePitch + gale.pitch;
+    const totalRoll = moodState.shakeRoll + gale.roll;
+    if (Math.abs(totalPitch) > 1e-5 || Math.abs(totalRoll) > 1e-5) {
+      camera.rotation.x += totalPitch;
+      camera.rotation.z += totalRoll;
+    }
   }
   music.update(dt, {
     weather,
@@ -2709,6 +2794,16 @@ function frame(now) {
     dialogue: anyOverlayOpen,
   });
 
+  if (fpsEnabled && !cinematicCapture?.active) {
+    fpsFrames += 1;
+    const span = now - fpsWindowStart;
+    if (span >= 500) {
+      hudCache.setText('fps-hud', `${Math.round((fpsFrames * 1000) / span)} FPS`);
+      fpsFrames = 0;
+      fpsWindowStart = now;
+    }
+  }
+
   if (activeWaypoint && started && !anyOverlayOpen) {
     const wpDist = Math.hypot(activeWaypoint.x - player.x, activeWaypoint.z - player.z);
     if (wpDist < 8) {
@@ -2716,16 +2811,15 @@ function frame(now) {
       setWaypoint(null);
     }
   }
-  const wpHud = $('waypoint-hud');
   if (activeWaypoint && started && !anyOverlayOpen && !cinematicCapture?.active) {
     const wpDist = Math.round(Math.hypot(activeWaypoint.x - player.x, activeWaypoint.z - player.z));
-    wpHud.hidden = false;
-    wpHud.textContent = `PIN · ${activeWaypoint.label.toUpperCase()} · ${wpDist} M`;
+    hudCache.setHidden('waypoint-hud', false);
+    hudCache.setText('waypoint-hud', `PIN · ${activeWaypoint.label.toUpperCase()} · ${wpDist} M`);
   } else {
-    wpHud.hidden = true;
+    hudCache.setHidden('waypoint-hud', true);
   }
 
-  $('weather-label').textContent = `${weather.toUpperCase()} · ${climate.timeLabel} · ${Math.round(climate.windSpeed)} M/S`;
+  hudCache.setText('weather-label', `${weather.toUpperCase()} · ${climate.timeLabel} · ${Math.round(climate.windSpeed)} M/S`);
   compassHud.update({
     visible: started && !anyOverlayOpen && !cinematicCapture?.active,
     yaw: player.yaw,
@@ -2736,35 +2830,35 @@ function frame(now) {
     waypoint: activeWaypoint,
   });
   const placeName = near.distance < 55 ? near.site.name.toUpperCase() : 'ISLAND WILDS';
-  $('place-label').textContent = placeName;
+  hudCache.setText('place-label', placeName);
   if (started && !anyOverlayOpen && near.distance < 24 && near.site.id !== lastPlaceId) {
     lastPlaceId = near.site.id;
-    showToast(placeName);
+    showPlaceBanner(near.site);
   }
-  $('vehicle-hud').hidden = !driving.active;
-  if (driving.active) $('vehicle-hud').textContent = `${driving.active.type.toUpperCase()} · ${Math.round(Math.abs(driving.active.speed) * 3.6)} KM/H`;
-  $('drone-hud').hidden = !drone.active;
-  if (drone.active) $('drone-altitude').textContent = `${Math.round(camera.position.y - world.waterHeight(camera.position.x, camera.position.z))} M ABOVE SEA`;
-  const stanceHud = $('stance-hud');
-  stanceHud.hidden = !started || anyOverlayOpen || driving.active || drone.active
+  hudCache.setHidden('vehicle-hud', !driving.active);
+  if (driving.active) hudCache.setText('vehicle-hud', `${driving.active.type.toUpperCase()} · ${Math.round(Math.abs(driving.active.speed) * 3.6)} KM/H`);
+  hudCache.setHidden('drone-hud', !drone.active);
+  if (drone.active) hudCache.setText('drone-altitude', `${Math.round(camera.position.y - world.waterHeight(camera.position.x, camera.position.z))} M ABOVE SEA`);
+  const stanceHidden = !started || anyOverlayOpen || driving.active || drone.active
     || player.stance === 'stand';
-  const stanceText = player.stance === 'crouch' ? 'CROUCHING · C TO STAND'
-    : 'PRONE · Z TO STAND';
-  if (!stanceHud.hidden && stanceHud.textContent !== stanceText) {
-    stanceHud.textContent = stanceText;
+  hudCache.setHidden('stance-hud', stanceHidden);
+  if (!stanceHidden) {
+    hudCache.setText('stance-hud', player.stance === 'crouch' ? 'CROUCHING · C TO STAND' : 'PRONE · Z TO STAND');
   }
   const nearby = !driving.active && !drone.active ? nearbyInteraction() : null;
-  $('interaction').hidden = !started || anyOverlayOpen || drone.active
+  const interactionHidden = !started || anyOverlayOpen || drone.active
     || roomState.self?.dead || (!roomState.room && soloHealth <= 0)
     || (!driving.active && !nearby);
-  if (driving.active) $('interaction').textContent = 'E · EXIT VEHICLE';
-  else if (nearby?.kind === 'vehicle') $('interaction').textContent = `E · DRIVE ${nearby.vehicle.type.toUpperCase()}`;
-  else if (nearby?.kind === 'loot') $('interaction').textContent = `E · PICK UP ${nearby.item.label.toUpperCase()}`;
-  else if (nearby?.kind === 'log') $('interaction').textContent = `E · READ ${nearby.log.title.toUpperCase()}`;
-  else if (nearby?.person) $('interaction').textContent = `E · TALK TO ${nearby.person.name.toUpperCase()} · ${nearby.person.role.toUpperCase()}`;
+  hudCache.setHidden('interaction', interactionHidden);
+  if (driving.active) hudCache.setText('interaction', 'E · EXIT VEHICLE');
+  else if (nearby?.kind === 'vehicle') hudCache.setText('interaction', `E · DRIVE ${nearby.vehicle.type.toUpperCase()}`);
+  else if (nearby?.kind === 'loot') hudCache.setText('interaction', `E · PICK UP ${nearby.item.label.toUpperCase()}`);
+  else if (nearby?.kind === 'log') hudCache.setText('interaction', `E · READ ${nearby.log.title.toUpperCase()}`);
+  else if (nearby?.person) hudCache.setText('interaction', `E · TALK TO ${nearby.person.name.toUpperCase()} · ${nearby.person.role.toUpperCase()}`);
   if (touchEnabled && started && !anyOverlayOpen) refreshTouchUi();
-  if (!$('toast').hidden && now >= toastUntil) $('toast').hidden = true;
-  if (!$('dialogue-bar').hidden && now >= dialogueUntil) $('dialogue-bar').hidden = true;
+  if (now >= toastUntil) hudCache.setHidden('toast', true);
+  if (now >= dialogueUntil) hudCache.setHidden('dialogue-bar', true);
+  if (now >= placeBannerUntil) hudCache.setHidden('place-banner', true);
   const renderStart = captureEnabled ? performance.now() : 0;
   renderer.render(scene, camera);
   if (offlineFrame) {

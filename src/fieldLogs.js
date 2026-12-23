@@ -300,11 +300,14 @@ export function createFieldLogWorld(scene, groundHeight, { storage = globalThis.
     const camX = camera?.position?.x ?? 0;
     const camZ = camera?.position?.z ?? 0;
     for (const marker of markers) {
+      const distSq = (marker.log.x - camX) ** 2 + (marker.log.z - camZ) ** 2;
+      const inRange = distSq < 210 * 210;
+      marker.root.visible = inRange;
+      if (!inRange) continue;
       const read = tracker.has(marker.log.id);
       const bob = Math.sin(elapsed * (read ? 1.1 : 2.3) + marker.phase);
       marker.beacon.position.y = (read ? 1.48 : 1.58) + bob * 0.075;
       marker.beacon.rotation.y = elapsed * (read ? 0.5 : 1.25) + marker.phase;
-      const distSq = (marker.log.x - camX) ** 2 + (marker.log.z - camZ) ** 2;
       const pulse = read ? 1 : 0.92 + Math.sin(elapsed * 2.8 + marker.phase) * 0.18;
       marker.ring.scale.setScalar(pulse);
       marker.beacon.visible = distSq < 190 * 190;

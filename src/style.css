@@ -198,10 +198,76 @@ body.mood-noir #film-grain {
     radial-gradient(circle 34px at 92% 24%, rgba(220, 236, 242, 0.15), transparent 68%),
     radial-gradient(circle 22px at 86% 68%, rgba(220, 236, 242, 0.12), transparent 70%),
     radial-gradient(circle 16px at 19% 82%, rgba(220, 236, 242, 0.14), transparent 70%),
-    linear-gradient(108deg, rgba(160, 188, 198, 0.08) 0%, transparent 18%, transparent 82%, rgba(160, 188, 198, 0.08) 100%);
+    repeating-linear-gradient(106deg, transparent 0px, transparent 110px, rgba(190, 214, 224, 0.04) 111px, transparent 113px),
+    linear-gradient(108deg, rgba(160, 188, 198, 0.09) 0%, transparent 18%, transparent 82%, rgba(160, 188, 198, 0.09) 100%);
   transition: opacity 380ms ease;
 }
 body.mood-natural #rain-lens { opacity: 0 !important; }
+
+#vital-vignette {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at center, transparent 42%, rgba(122, 24, 24, var(--injury-alpha, 0)) 100%),
+    radial-gradient(ellipse at center, transparent 48%, rgba(20, 42, 54, var(--fatigue-alpha, 0)) 100%);
+}
+
+#fps-hud {
+  padding: .18rem .46rem;
+  border: 1px solid #9db2a344;
+  background: rgba(8, 20, 26, 0.62);
+  color: #a9d6cf;
+  font: 600 .62rem monospace;
+  letter-spacing: .08em;
+}
+
+#place-banner {
+  position: absolute;
+  top: 22%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: .7rem 1.8rem;
+  border-top: 1px solid #dfc38e58;
+  border-bottom: 1px solid #dfc38e58;
+  background: linear-gradient(90deg, transparent, rgba(7, 17, 23, 0.72) 22%, rgba(7, 17, 23, 0.72) 78%, transparent);
+  text-align: center;
+  pointer-events: none;
+  animation: bannerIn 450ms ease;
+}
+#place-banner-sub {
+  color: #dfc38e;
+  font: 600 .62rem 'DM Sans', sans-serif;
+  letter-spacing: .28em;
+}
+#place-banner-title {
+  color: #f5ecda;
+  font: 400 clamp(1.15rem, 2.4vw, 1.55rem) 'Libre Baskerville', Georgia, serif;
+  letter-spacing: .12em;
+  text-shadow: 0 4px 18px #000b;
+}
+@keyframes bannerIn {
+  from { opacity: 0; transform: translate(-50%, 6px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+body.immersion-hud-hidden #hud > *:not(#toast),
+body.immersion-hud-hidden #stamina-hud,
+body.immersion-hud-hidden #stance-hud { opacity: 0 !important; pointer-events: none !important; transition: opacity 260ms ease; }
+body.immersion-hud-hidden #touch-controls { opacity: 0.25; transition: opacity 260ms ease; }
+
+#loading > div {
+  position: relative;
+  padding: 2.2rem 2.6rem;
+  border: 1px solid #d6bc8d28;
+  background: radial-gradient(circle at center, rgba(28, 52, 58, 0.45), rgba(7, 19, 26, 0.72));
+  box-shadow: 0 24px 80px #0009;
+}
 
 #journal-button {
   pointer-events: auto;

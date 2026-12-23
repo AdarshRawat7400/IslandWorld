@@ -28,6 +28,32 @@ export function computeVignetteState({
   });
 }
 
+/** Gentle low-frequency camera sway caused by exposed coastal gales (> 10 m/s). */
+export function computeGaleSway({
+  elapsed = 0,
+  windSpeed = 0,
+  sheltered = false,
+  aiming = false,
+} = {}) {
+  if (sheltered || aiming || !Number.isFinite(windSpeed) || windSpeed <= 10) {
+    return Object.freeze({ pitch: 0, roll: 0 });
+  }
+  const strength = clamp((windSpeed - 10) / 14, 0, 1);
+  return Object.freeze({
+    pitch: Math.sin(elapsed * 1.15) * 0.0018 * strength,
+    roll: (Math.sin(elapsed * 0.85 + 0.7) * 0.65 + Math.cos(elapsed * 2.1) * 0.35) * 0.0042 * strength,
+  });
+}
+
+/** Subtle peripheral pulse when health is low (< 40%) or stamina is exhausted. */
+export function computeVitalOverlay({ health = 100, exhausted = false, elapsed = 0 } = {}) {
+  const hp = clamp(Number.isFinite(Number(health)) ? Number(health) : 100, 0, 100);
+  const pulse = 0.72 + 0.28 * Math.sin(elapsed * 4.2);
+  const injuryAlpha = hp < 40 ? clamp(((40 - hp) / 40) * 0.42 * pulse, 0, 0.46) : 0;
+  const fatigueAlpha = exhausted ? clamp(0.18 * (0.7 + 0.3 * Math.sin(elapsed * 2.6)), 0, 0.24) : 0;
+  return Object.freeze({ injuryAlpha, fatigueAlpha });
+}
+
 export function createAtmosphereMood() {
   let mood = DEFAULT_VISUAL_MOOD;
   let flashLevel = 0;

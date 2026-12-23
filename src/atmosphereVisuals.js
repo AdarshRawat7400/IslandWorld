@@ -159,6 +159,52 @@ export function createAtmosphereVisuals(scene, groundHeight, { waterHeight = () 
   annexLight.position.set(-48, groundHeight(-48, 28) + 2.9, 28);
   group.add(annexLight);
 
+  // 4. Rising amber embers around both tended island fires (culled beyond 42 m).
+  const emberSources = [
+    { x: -84.6, y: groundHeight(-90, 185) + 0.9, z: 181.8 }, // lodge stove
+    { x: -55.8, y: groundHeight(-55.8, 98.2) + 0.95, z: 98.2 }, // gatehouse brazier
+  ];
+  const embersPerFire = quality === 'desktop' ? 24 : 12;
+  const totalEmbers = emberSources.length * embersPerFire;
+  const emberPositions = new Float32Array(totalEmbers * 3);
+  const emberGeo = new THREE.BufferGeometry();
+  emberGeo.setAttribute('position', new THREE.BufferAttribute(emberPositions, 3));
+  const emberMat = new THREE.PointsMaterial({
+    map: moteTex || undefined,
+    color: 0xffb35c,
+    size: 0.14,
+    transparent: true,
+    opacity: 0.85,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    sizeAttenuation: true,
+  });
+  const embers = new THREE.Points(emberGeo, emberMat);
+  embers.frustumCulled = false;
+  group.add(embers);
+
+  // 5. Cold-air exhale breath puff in front of the player outdoors in cold/dark/mist.
+  const breathMat = new THREE.SpriteMaterial({
+    map: mistTex || undefined,
+    color: 0xdce8eb,
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const breathSprite = new THREE.Sprite(breathMat);
+  breathSprite.scale.set(0.32, 0.24, 1);
+  breathSprite.visible = false;
+  group.add(breathSprite);
+  const breathForward = new THREE.Vector3();
+  const breathRight = new THREE.Vector3();
+
+  let breathCooldown = 2.6;
+  let breathAge = Infinity;
+  const BREATH_LIFE = 1.45;
+  let lastMoteCamX = Infinity;
+  let lastMoteCamZ = Infinity;
+  let lastMoteUpdateElapsed = -Infinity;
+
   function update(dt = 0, elapsed = 0, {
     weather = 'mist',
     night = 0,
@@ -167,7 +213,10 @@ export function createAtmosphereVisuals(scene, groundHeight, { waterHeight = () 
     tension = 0.4,
     camera = null,
     mood = 'noir',
+    sheltered = false,
+    active = true,
   } = {}) {
+    const step = Number.isFinite(dt) ? Math.min(Math.max(0, dt), 0.2) : 0;
     const density = computeMistDensity({ weather, night, twilight, cloudCover });
     const noirBoost = mood === 'noir' ? 1.18 : 0.72;
     mistMat.opacity = clamp(density * 0.34 * noirBoost, 0.04, 0.38);
@@ -179,32 +228,100 @@ export function createAtmosphereVisuals(scene, groundHeight, { waterHeight = () 
       0.82 - coolness * 0.12,
     );
 
+    const camX = camera?.position?.x ?? 0;
+    const camY = camera?.position?.y ?? 0;
+    const camZ = camera?.position?.z ?? 0;
+
     for (const bank of banks) {
+      const distSq = (bank.x - camX) ** 2 + (bank.z - camZ) ** 2;
+      bank.mesh.visible = distSq < 420 * 420;
+      if (!bank.mesh.visible) continue;
       bank.mesh.position.x = bank.x + Math.sin(elapsed * bank.drift + bank.phase) * 7.5;
       bank.mesh.position.z = bank.z + Math.cos(elapsed * bank.drift * 0.8 + bank.phase) * 5.2;
       bank.mesh.position.y = bank.baseY + Math.sin(elapsed * 0.22 + bank.phase) * 0.45;
-      bank.mesh.rotation.y += (Number.isFinite(dt) ? Math.min(dt, 0.2) : 0) * 0.015;
+      bank.mesh.rotation.y += step * 0.015;
     }
 
     if (camera?.position) {
-      const cx = camera.position.x;
-      const cy = camera.position.y;
-      const cz = camera.position.z;
-      const posAttr = moteGeo.getAttribute('position');
-      const arr = posAttr.array;
-      for (let i = 0; i < moteCount; i += 1) {
-        const ix = i * 3;
-        const driftX = (moteOffsets[ix] + elapsed * 1.45) % 48;
-        const wrappedX = ((driftX + 72) % 48) - 24;
-        const bobY = moteOffsets[ix + 1] + Math.sin(elapsed * 0.6 + i) * 0.9;
-        const driftZ = (moteOffsets[ix + 2] + elapsed * 0.7) % 48;
-        const wrappedZ = ((driftZ + 72) % 48) - 24;
-        arr[ix] = cx + wrappedX;
-        arr[ix + 1] = cy + bobY;
-        arr[ix + 2] = cz + wrappedZ;
+      const nextMoteOpacity = clamp(density * 0.42 * noirBoost, 0.06, 0.44);
+      moteMat.opacity = nextMoteOpacity;
+      const camMoved = Math.abs(camX - lastMoteCamX) > 0.05 || Math.abs(camZ - lastMoteCamZ) > 0.05;
+      if (nextMoteOpacity > 0.02 && (camMoved || elapsed - lastMoteUpdateElapsed >= 0.04)) {
+        lastMoteCamX = camX;
+        lastMoteCamZ = camZ;
+        lastMoteUpdateElapsed = elapsed;
+        const posAttr = moteGeo.getAttribute('position');
+        const arr = posAttr.array;
+        for (let i = 0; i < moteCount; i += 1) {
+          const ix = i * 3;
+          const driftX = (moteOffsets[ix] + elapsed * 1.45) % 48;
+          const wrappedX = ((driftX + 72) % 48) - 24;
+          const bobY = moteOffsets[ix + 1] + Math.sin(elapsed * 0.6 + i) * 0.9;
+          const driftZ = (moteOffsets[ix + 2] + elapsed * 0.7) % 48;
+          const wrappedZ = ((driftZ + 72) % 48) - 24;
+          arr[ix] = camX + wrappedX;
+          arr[ix + 1] = camY + bobY;
+          arr[ix + 2] = camZ + wrappedZ;
+        }
+        posAttr.needsUpdate = true;
       }
-      posAttr.needsUpdate = true;
-      moteMat.opacity = clamp(density * 0.42 * noirBoost, 0.06, 0.44);
+    }
+
+    // Update rising amber embers only when camera is close to a fire.
+    let nearFire = false;
+    const emberAttr = emberGeo.getAttribute('position');
+    const eArr = emberAttr.array;
+    for (let s = 0; s < emberSources.length; s += 1) {
+      const src = emberSources[s];
+      const inRange = (src.x - camX) ** 2 + (src.z - camZ) ** 2 < 42 * 42;
+      if (inRange) nearFire = true;
+      for (let j = 0; j < embersPerFire; j += 1) {
+        const idx = (s * embersPerFire + j) * 3;
+        if (!inRange) {
+          eArr[idx + 1] = -999;
+          continue;
+        }
+        const cycle = (elapsed * (0.45 + (j % 5) * 0.08) + j * 0.37) % 1;
+        const angle = j * 2.399 + elapsed * 1.6;
+        const spread = 0.08 + cycle * 0.28;
+        eArr[idx] = src.x + Math.cos(angle) * spread + Math.sin(elapsed * 2 + j) * 0.06;
+        eArr[idx + 1] = src.y + cycle * 2.6;
+        eArr[idx + 2] = src.z + Math.sin(angle) * spread;
+      }
+    }
+    embers.visible = nearFire;
+    if (nearFire) emberAttr.needsUpdate = true;
+
+    // Cold-air exhale puff when outdoors in mist/storm/night/twilight.
+    const coldOutdoors = active && !sheltered && camera?.getWorldDirection
+      && (night > 0.3 || twilight > 0.35 || /mist|rain|storm/i.test(String(weather)));
+    if (coldOutdoors) {
+      breathCooldown -= step;
+      if (breathCooldown <= 0) {
+        breathCooldown = 4.2 + Math.sin(elapsed * 1.7) * 0.6;
+        breathAge = 0;
+        camera.getWorldDirection(breathForward);
+        breathRight.crossVectors(breathForward, camera.up || THREE.Object3D.DEFAULT_UP).normalize();
+        breathSprite.position.set(
+          camX + breathForward.x * 0.52 + breathRight.x * 0.04,
+          camY - 0.14 + breathForward.y * 0.42,
+          camZ + breathForward.z * 0.52 + breathRight.z * 0.04,
+        );
+      }
+    }
+    if (breathAge < BREATH_LIFE && camera?.position) {
+      breathAge += step;
+      const t = clamp(breathAge / BREATH_LIFE);
+      breathSprite.visible = true;
+      breathSprite.position.y += step * 0.26;
+      breathSprite.position.x += breathForward.x * step * 0.38;
+      breathSprite.position.z += breathForward.z * step * 0.38;
+      const s = 0.22 + t * 0.62;
+      breathSprite.scale.set(s, s * 0.72, 1);
+      breathMat.opacity = Math.sin(t * Math.PI) * (mood === 'noir' ? 0.17 : 0.11);
+    } else {
+      breathSprite.visible = false;
+      breathMat.opacity = 0;
     }
 
     // Gentle boat-lantern bob + dark-hour visibility.
@@ -229,6 +346,9 @@ export function createAtmosphereVisuals(scene, groundHeight, { waterHeight = () 
     moteGeo.dispose();
     moteMat.dispose();
     moteTex?.dispose();
+    emberGeo.dispose();
+    emberMat.dispose();
+    breathMat.dispose();
     skiffLanternMesh.geometry.dispose();
     skiffLanternMesh.material.dispose();
     skiffHalo.geometry.dispose();

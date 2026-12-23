@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { LANDMARK_AUDIO_SOURCES, classifyFootstepSurface, createAudio } from '../src/audio.js';
+import {
+  LANDMARK_AUDIO_SOURCES,
+  classifyFootstepSurface,
+  createAudio,
+  selectShelterCutoffHz,
+} from '../src/audio.js';
 
 class FakeParam {
   value = 0;
@@ -192,10 +197,22 @@ test('audio uses 3D PannerNode coordinates and updates listener orientation when
     sound.setListener(10, 5, 270, 0);
     assert.equal(context.listener.positionX.value, 10);
     assert.equal(context.listener.forwardZ.value, -1);
+    // Tiny jitter below 0.08m threshold should be throttled cleanly.
+    sound.setListener(10.01, 5, 270, 0);
+    assert.equal(context.listener.positionX.value, 10);
     sound.playFoghorn();
     assert.equal(panners.length, 1);
     assert.equal(panners[0].positionX.value, LANDMARK_AUDIO_SOURCES.lighthouseFoghorn.x);
     assert.equal(panners[0].positionZ.value, LANDMARK_AUDIO_SOURCES.lighthouseFoghorn.z);
+    sound.playFireCrackle(LANDMARK_AUDIO_SOURCES.lodgeStove, 0.8);
+    assert.equal(panners.length, 2);
+    assert.equal(panners[1].positionX.value, LANDMARK_AUDIO_SOURCES.lodgeStove.x);
+    const beforeHeart = context.oscillatorCount;
+    sound.playHeartbeat(0.75);
+    assert.equal(context.oscillatorCount, beforeHeart + 2, 'heartbeat plays double lub-dub oscillators');
+    assert.equal(selectShelterCutoffHz({ indoors: false, inVehicle: false }), 18000);
+    assert.equal(selectShelterCutoffHz({ inVehicle: true }), 1450);
+    assert.equal(selectShelterCutoffHz({ indoors: true }), 680);
     for (const surface of ['wood', 'concrete', 'gravel', 'wet', 'grass']) {
       sound.playFootstep(surface);
     }

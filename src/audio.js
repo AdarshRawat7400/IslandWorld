@@ -23,7 +23,17 @@ export const LANDMARK_AUDIO_SOURCES = Object.freeze({
   signalTower: Object.freeze({ x: 59, y: 52, z: -228 }),
   southMooring: Object.freeze({ x: 0, y: 3, z: 315 }),
   northJetty: Object.freeze({ x: -65, y: 2, z: -315 }),
+  lodgeStove: Object.freeze({ x: -84.6, y: 32, z: 181.8 }),
+  gatehouseBrazier: Object.freeze({ x: -55.8, y: 44, z: 98.2 }),
+  pumpHouse: Object.freeze({ x: 125, y: 34, z: 130 }),
 });
+
+/** Choose the low-pass muffling frequency for outdoor weather beds. */
+export function selectShelterCutoffHz({ indoors = false, inVehicle = false } = {}) {
+  if (indoors) return 680;
+  if (inVehicle) return 1450;
+  return 18000;
+}
 
 /** Map player position/context flags into a distinct footstep foley surface. */
 export function classifyFootstepSurface({
@@ -139,6 +149,7 @@ export function createAudio() {
   let context = null;
   let noise = null;
   let master = null;
+  let ambienceFilter = null;
   let seaGain = null;
   let windGain = null;
   let rainGain = null;
@@ -161,14 +172,21 @@ export function createAudio() {
   let nextBuoyAt = 52;
   let nextRadioAt = 44;
   let nextMooringAt = 60;
+  let nextFireCrackleAt = 0.8;
+  let nextHeartbeatAt = 0;
   let lastControlTime = -Infinity;
+  let lastListenerAt = -Infinity;
+  let lastListenerX = Infinity;
+  let lastListenerY = Infinity;
+  let lastListenerZ = Infinity;
+  let lastListenerYaw = Infinity;
   let currentWeather = 'mist';
   let currentLocation = 'shore';
   let vehicleEngine = { running: false, effort: 0, proximity: 1 };
   const runningSources = [];
   const activeWaves = new Set();
 
-  function noiseLayer(filters, rate) {
+  function noiseLayer(filters, rate, destination = master) {
     const source = context.createBufferSource();
     source.buffer = noise;
     source.loop = true;
@@ -185,7 +203,7 @@ export function createAudio() {
     const gain = context.createGain();
     gain.gain.value = 0;
     output.connect(gain);
-    gain.connect(master);
+    gain.connect(destination);
     source.start();
     runningSources.push(source);
     return gain;
@@ -309,6 +327,11 @@ export function createAudio() {
     engineHigh.frequency.setTargetAtTime(81 + effort * 144, now, 0.12);
     const place = readLocation(currentLocation);
     const conditions = readWeather(currentWeather);
+    if (ambienceFilter) {
+      const inVehicle = typeof currentLocation === 'object' && Boolean(currentLocation?.inVehicle);
+      const cutoff = selectShelterCutoffHz({ indoors: place.inside, inVehicle });
+      ambienceFilter.frequency.setTargetAtTime(cutoff, now, 0.38);
+    }
     if (elapsed > nextCreakAt && place.inside) {
       playCreak();
       nextCreakAt = elapsed + 24 + Math.random() * 24;
@@ -335,6 +358,19 @@ export function createAudio() {
       playMooringCreak(-0.4 + Math.random() * 0.8, src);
       nextMooringAt = elapsed + 34 + Math.random() * 32;
     }
+    if (elapsed > nextFireCrackleAt && Number.isFinite(lastListenerX) && Number.isFinite(lastListenerZ)) {
+      const stove = LANDMARK_AUDIO_SOURCES.lodgeStove;
+      const brazier = LANDMARK_AUDIO_SOURCES.gatehouseBrazier;
+      const dStove = Math.hypot(lastListenerX - stove.x, lastListenerZ - stove.z);
+      const dBrazier = Math.hypot(lastListenerX - brazier.x, lastListenerZ - brazier.z);
+      const nearest = dStove <= dBrazier ? { pos: stove, dist: dStove } : { pos: brazier, dist: dBrazier };
+      if (nearest.dist < 16) {
+        playFireCrackle(nearest.pos, clamp(1 - nearest.dist / 16, 0.15, 1));
+        nextFireCrackleAt = elapsed + 0.42 + Math.random() * 0.85;
+      } else {
+        nextFireCrackleAt = elapsed + 1.2;
+      }
+    }
   }
 
   function start() {
@@ -349,9 +385,15 @@ export function createAudio() {
       master.gain.value = 0;
       master.connect(context.destination);
 
-      seaGain = noiseLayer([['lowpass', 1150, 0.45], ['highpass', 55, 0.4]], 0.93);
-      windGain = noiseLayer([['bandpass', 330, 0.42]], 1.07);
-      rainGain = noiseLayer([['highpass', 1300, 0.7], ['lowpass', 7600, 0.7]], 1.19);
+      ambienceFilter = context.createBiquadFilter();
+      ambienceFilter.type = 'lowpass';
+      ambienceFilter.frequency.value = 18000;
+      ambienceFilter.Q.value = 0.55;
+      ambienceFilter.connect(master);
+
+      seaGain = noiseLayer([['lowpass', 1150, 0.45], ['highpass', 55, 0.4]], 0.93, ambienceFilter);
+      windGain = noiseLayer([['bandpass', 330, 0.42]], 1.07, ambienceFilter);
+      rainGain = noiseLayer([['highpass', 1300, 0.7], ['lowpass', 7600, 0.7]], 1.19, ambienceFilter);
 
       humGain = context.createGain();
       humGain.gain.value = 0;
@@ -375,11 +417,13 @@ export function createAudio() {
       for (const name of ['sea', 'wind', 'rain', 'window']) {
         const gain = context.createGain();
         gain.gain.value = 0;
-        gain.connect(master);
+        // Rain on window glass bypasses the exterior roof muffling filter.
+        gain.connect(name === 'window' ? master : ambienceFilter);
         recordedGains[name] = gain;
       }
 
       lastControlTime = -Infinity;
+      lastListenerAt = -Infinity;
       update(0, currentWeather, currentLocation);
       master.gain.setTargetAtTime(muted ? 0 : 0.82 * volume, context.currentTime, 0.55);
       loadRecordings(context);
@@ -465,6 +509,18 @@ export function createAudio() {
   function setListener(x = 0, y = 0, z = 0, yaw = 0) {
     const listener = context?.listener;
     if (!listener || context.state === 'closed') return;
+    const now = context.currentTime;
+    const moved = !Number.isFinite(lastListenerX)
+      || Math.abs(x - lastListenerX) > 0.08
+      || Math.abs(y - lastListenerY) > 0.08
+      || Math.abs(z - lastListenerZ) > 0.08
+      || Math.abs(yaw - lastListenerYaw) > 0.01;
+    if (lastListenerAt !== -Infinity && (!moved || now - lastListenerAt < 0.05)) return;
+    lastListenerAt = now;
+    lastListenerX = x;
+    lastListenerY = y;
+    lastListenerZ = z;
+    lastListenerYaw = yaw;
     const fx = -Math.sin(yaw);
     const fz = -Math.cos(yaw);
     if (listener.positionX) {
@@ -715,6 +771,54 @@ export function createAudio() {
     burst({ frequency: 1150, duration: 0.09, volume: 0.018 });
   }
 
+  function playFireCrackle(position = LANDMARK_AUDIO_SOURCES.lodgeStove, intensity = 0.7) {
+    if (!context || context.state !== 'running' || !noise) return;
+    const output = spatialOutput(position, 0, 3.2, 22);
+    const strength = clamp(intensity, 0.1, 1);
+    const now = context.currentTime;
+    const pops = Math.random() > 0.45 ? 2 : 1;
+    for (let i = 0; i < pops; i += 1) {
+      const at = now + i * (0.04 + Math.random() * 0.09);
+      const src = context.createBufferSource();
+      src.buffer = noise;
+      const bp = context.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1900 + Math.random() * 1900;
+      bp.Q.value = 2.6;
+      const env = context.createGain();
+      env.gain.setValueAtTime(0.0001, at);
+      env.gain.exponentialRampToValueAtTime((0.035 + Math.random() * 0.04) * strength, at + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.0001, at + 0.035 + Math.random() * 0.04);
+      src.connect(bp).connect(env).connect(output);
+      src.start(at, Math.random() * 2.5, 0.09);
+    }
+  }
+
+  function playHeartbeat(strength = 0.5) {
+    if (!context || context.state !== 'running') return;
+    if (elapsed < nextHeartbeatAt) return;
+    const level = clamp(strength, 0.1, 1);
+    nextHeartbeatAt = elapsed + (1.05 - level * 0.35);
+    const now = context.currentTime;
+    for (const [offset, hz, amp, len] of [
+      [0, 58, 0.065 * level, 0.16],
+      [0.19, 49, 0.042 * level, 0.2],
+    ]) {
+      const at = now + offset;
+      const osc = context.createOscillator();
+      const env = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, at);
+      osc.frequency.exponentialRampToValueAtTime(34, at + len);
+      env.gain.setValueAtTime(0.0001, at);
+      env.gain.linearRampToValueAtTime(amp, at + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      osc.connect(env).connect(master);
+      osc.start(at);
+      osc.stop(at + len + 0.03);
+    }
+  }
+
   function setVolume(value) {
     volume = level(value, volume);
     if (context && context.state !== 'closed') {
@@ -757,15 +861,18 @@ export function createAudio() {
     runningSources.length = 0;
     context = null;
     noise = null;
-    master = seaGain = windGain = rainGain = humGain = engineGain = null;
+    master = ambienceFilter = seaGain = windGain = rainGain = humGain = engineGain = null;
     engineLow = engineHigh = null;
     recordedGains = recordedBuffers = null;
     waveBuffers = [];
+    lastListenerAt = -Infinity;
+    lastListenerX = lastListenerY = lastListenerZ = lastListenerYaw = Infinity;
     return closing.state === 'closed' ? Promise.resolve() : closing.close().catch(() => {});
   }
 
   return { start, update, setListener, playInteraction, playRadio, playFootstep,
     playCreak, playFallStart, playFallImpact, playBirdCall, playThunder,
     playFoghorn, playBuoyBell, playRadioDrift, playMooringCreak, playPageTurn,
+    playFireCrackle, playHeartbeat,
     setVehicleEngine, setVolume, setSeaVolume, setMuted, dispose };
 }
