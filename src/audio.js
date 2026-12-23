@@ -16,6 +16,41 @@ const SEA_BED_LEVEL = { shore: 0.055, inland: 0.04 };
 const SEA_RECORDING_LEVEL = { shore: 0.09, inland: 0.065 };
 export const DEFAULT_SEA_VOLUME = 1;
 
+export const LANDMARK_AUDIO_SOURCES = Object.freeze({
+  lighthouseFoghorn: Object.freeze({ x: -270, y: 42, z: -140 }),
+  offshoreBuoy: Object.freeze({ x: 18, y: 2, z: 365 }),
+  radioHouse: Object.freeze({ x: 150, y: 42, z: -55 }),
+  signalTower: Object.freeze({ x: 59, y: 52, z: -228 }),
+  southMooring: Object.freeze({ x: 0, y: 3, z: 315 }),
+  northJetty: Object.freeze({ x: -65, y: 2, z: -315 }),
+  lodgeStove: Object.freeze({ x: -84.6, y: 32, z: 181.8 }),
+  gatehouseBrazier: Object.freeze({ x: -55.8, y: 44, z: 98.2 }),
+  villageHearth: Object.freeze({ x: 10, y: 50, z: -130 }),
+  pumpHouse: Object.freeze({ x: 125, y: 34, z: 130 }),
+});
+
+/** Choose the low-pass muffling frequency for outdoor weather beds. */
+export function selectShelterCutoffHz({ indoors = false, inVehicle = false } = {}) {
+  if (indoors) return 680;
+  if (inVehicle) return 1450;
+  return 18000;
+}
+
+/** Map player position/context flags into a distinct footstep foley surface. */
+export function classifyFootstepSurface({
+  onPier = false,
+  sheltered = false,
+  onRoad = false,
+  nearShore = false,
+  raining = false,
+} = {}) {
+  if (onPier) return 'wood';
+  if (sheltered) return 'concrete';
+  if (onRoad) return raining ? 'wet' : 'gravel';
+  if (nearShore || raining) return 'wet';
+  return 'grass';
+}
+
 const clamp = (value, min = 0, max = 1) => Math.min(max, Math.max(min, value));
 
 function level(value, fallback = 0) {
@@ -115,6 +150,7 @@ export function createAudio() {
   let context = null;
   let noise = null;
   let master = null;
+  let ambienceFilter = null;
   let seaGain = null;
   let windGain = null;
   let rainGain = null;
@@ -133,14 +169,26 @@ export function createAudio() {
   let seaVolume = DEFAULT_SEA_VOLUME;
   let elapsed = 0;
   let nextCreakAt = 27;
+  let nextFoghornAt = 36;
+  let nextBuoyAt = 52;
+  let nextRadioAt = 44;
+  let nextMooringAt = 60;
+  let nextFireCrackleAt = 0.8;
+  let nextHeartbeatAt = 0;
+  let nextPumpAt = 1.6;
   let lastControlTime = -Infinity;
+  let lastListenerAt = -Infinity;
+  let lastListenerX = Infinity;
+  let lastListenerY = Infinity;
+  let lastListenerZ = Infinity;
+  let lastListenerYaw = Infinity;
   let currentWeather = 'mist';
   let currentLocation = 'shore';
   let vehicleEngine = { running: false, effort: 0, proximity: 1 };
   const runningSources = [];
   const activeWaves = new Set();
 
-  function noiseLayer(filters, rate) {
+  function noiseLayer(filters, rate, destination = master) {
     const source = context.createBufferSource();
     source.buffer = noise;
     source.loop = true;
@@ -157,7 +205,7 @@ export function createAudio() {
     const gain = context.createGain();
     gain.gain.value = 0;
     output.connect(gain);
-    gain.connect(master);
+    gain.connect(destination);
     source.start();
     runningSources.push(source);
     return gain;
@@ -279,9 +327,66 @@ export function createAudio() {
       ? (0.014 + effort * 0.012) * clamp(vehicleEngine.proximity) : 0, 0.18);
     engineLow.frequency.setTargetAtTime(40 + effort * 72, now, 0.12);
     engineHigh.frequency.setTargetAtTime(81 + effort * 144, now, 0.12);
-    if (elapsed > nextCreakAt && readLocation(currentLocation).inside) {
+    const place = readLocation(currentLocation);
+    const conditions = readWeather(currentWeather);
+    if (ambienceFilter) {
+      const inVehicle = typeof currentLocation === 'object' && Boolean(currentLocation?.inVehicle);
+      const cutoff = selectShelterCutoffHz({ indoors: place.inside, inVehicle });
+      ambienceFilter.frequency.setTargetAtTime(cutoff, now, 0.38);
+    }
+    if (elapsed > nextCreakAt && place.inside) {
       playCreak();
       nextCreakAt = elapsed + 24 + Math.random() * 24;
+    }
+    if (!place.inside && elapsed > nextFoghornAt && (conditions.storm > 0.05 || conditions.rain > 0.04)) {
+      playFoghorn(-0.55 + Math.random() * 0.45);
+      nextFoghornAt = elapsed + (conditions.storm > 0.6 ? 42 : 64) + Math.random() * 34;
+    }
+    if (!place.inside && place.shore && elapsed > nextBuoyAt) {
+      playBuoyBell(0.25 + Math.random() * 0.45);
+      nextBuoyAt = elapsed + 38 + Math.random() * 44;
+    }
+    const locId = String(typeof currentLocation === 'string'
+      ? currentLocation : currentLocation?.id ?? '').toLowerCase();
+    if (elapsed > nextRadioAt && /radio|tower/.test(locId)) {
+      const src = locId.includes('tower')
+        ? LANDMARK_AUDIO_SOURCES.signalTower : LANDMARK_AUDIO_SOURCES.radioHouse;
+      playRadioDrift(-0.35 + Math.random() * 0.7, src);
+      nextRadioAt = elapsed + 26 + Math.random() * 24;
+    }
+    if (!place.inside && elapsed > nextMooringAt && /landing|jetty|dock|pier/.test(locId)) {
+      const src = locId.includes('jetty')
+        ? LANDMARK_AUDIO_SOURCES.northJetty : LANDMARK_AUDIO_SOURCES.southMooring;
+      playMooringCreak(-0.4 + Math.random() * 0.8, src);
+      nextMooringAt = elapsed + 34 + Math.random() * 32;
+    }
+    if (elapsed > nextFireCrackleAt && Number.isFinite(lastListenerX) && Number.isFinite(lastListenerZ)) {
+      const stove = LANDMARK_AUDIO_SOURCES.lodgeStove;
+      const brazier = LANDMARK_AUDIO_SOURCES.gatehouseBrazier;
+      const village = LANDMARK_AUDIO_SOURCES.villageHearth;
+      const dStove = Math.hypot(lastListenerX - stove.x, lastListenerZ - stove.z);
+      const dBrazier = Math.hypot(lastListenerX - brazier.x, lastListenerZ - brazier.z);
+      const dVillage = Math.hypot(lastListenerX - village.x, lastListenerZ - village.z);
+      let nearestPos = stove;
+      let nearestDist = dStove;
+      if (dBrazier < nearestDist) { nearestPos = brazier; nearestDist = dBrazier; }
+      if (dVillage < nearestDist) { nearestPos = village; nearestDist = dVillage; }
+      if (nearestDist < 18) {
+        playFireCrackle(nearestPos, clamp(1 - nearestDist / 18, 0.15, 1));
+        nextFireCrackleAt = elapsed + 0.42 + Math.random() * 0.85;
+      } else {
+        nextFireCrackleAt = elapsed + 1.2;
+      }
+    }
+    if (elapsed > nextPumpAt && Number.isFinite(lastListenerX) && Number.isFinite(lastListenerZ)) {
+      const pump = LANDMARK_AUDIO_SOURCES.pumpHouse;
+      const dPump = Math.hypot(lastListenerX - pump.x, lastListenerZ - pump.z);
+      if (dPump < 45) {
+        playPumpThrum(pump, clamp(1 - dPump / 45, 0.15, 1));
+        nextPumpAt = elapsed + 1.65;
+      } else {
+        nextPumpAt = elapsed + 2.5;
+      }
     }
   }
 
@@ -297,9 +402,15 @@ export function createAudio() {
       master.gain.value = 0;
       master.connect(context.destination);
 
-      seaGain = noiseLayer([['lowpass', 1150, 0.45], ['highpass', 55, 0.4]], 0.93);
-      windGain = noiseLayer([['bandpass', 330, 0.42]], 1.07);
-      rainGain = noiseLayer([['highpass', 1300, 0.7], ['lowpass', 7600, 0.7]], 1.19);
+      ambienceFilter = context.createBiquadFilter();
+      ambienceFilter.type = 'lowpass';
+      ambienceFilter.frequency.value = 18000;
+      ambienceFilter.Q.value = 0.55;
+      ambienceFilter.connect(master);
+
+      seaGain = noiseLayer([['lowpass', 1150, 0.45], ['highpass', 55, 0.4]], 0.93, ambienceFilter);
+      windGain = noiseLayer([['bandpass', 330, 0.42]], 1.07, ambienceFilter);
+      rainGain = noiseLayer([['highpass', 1300, 0.7], ['lowpass', 7600, 0.7]], 1.19, ambienceFilter);
 
       humGain = context.createGain();
       humGain.gain.value = 0;
@@ -323,11 +434,13 @@ export function createAudio() {
       for (const name of ['sea', 'wind', 'rain', 'window']) {
         const gain = context.createGain();
         gain.gain.value = 0;
-        gain.connect(master);
+        // Rain on window glass bypasses the exterior roof muffling filter.
+        gain.connect(name === 'window' ? master : ambienceFilter);
         recordedGains[name] = gain;
       }
 
       lastControlTime = -Infinity;
+      lastListenerAt = -Infinity;
       update(0, currentWeather, currentLocation);
       master.gain.setTargetAtTime(muted ? 0 : 0.82 * volume, context.currentTime, 0.55);
       loadRecordings(context);
@@ -382,10 +495,87 @@ export function createAudio() {
     tone(218, 0.24, 0.018, 'triangle', 174);
   }
 
-  function playFootstep(surface = 'ground') {
-    const wet = /wet|mud|shore|gravel/.test(String(surface));
-    burst({ frequency: wet ? 1200 : 630, duration: 0.105, volume: wet ? 0.055 : 0.042 });
-    tone(92 + Math.random() * 15, 0.085, 0.012, 'sine', 55);
+  function spatialOutput(position, panFallback = 0, refDistance = 32, maxDistance = 520) {
+    if (position && typeof context?.createPanner === 'function') {
+      const panner = context.createPanner();
+      panner.panningModel = 'HRTF';
+      panner.distanceModel = 'inverse';
+      panner.refDistance = refDistance;
+      panner.maxDistance = maxDistance;
+      panner.rolloffFactor = 0.65;
+      if (panner.positionX) {
+        panner.positionX.value = position.x;
+        panner.positionY.value = position.y;
+        panner.positionZ.value = position.z;
+      } else {
+        panner.setPosition?.(position.x, position.y, position.z);
+      }
+      panner.connect(master);
+      return panner;
+    }
+    const stereo = typeof context?.createStereoPanner === 'function'
+      ? context.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(Number.isFinite(panFallback) ? panFallback : 0, -0.85, 0.85);
+      stereo.connect(master);
+      return stereo;
+    }
+    return master;
+  }
+
+  function setListener(x = 0, y = 0, z = 0, yaw = 0) {
+    const listener = context?.listener;
+    if (!listener || context.state === 'closed') return;
+    const now = context.currentTime;
+    const moved = !Number.isFinite(lastListenerX)
+      || Math.abs(x - lastListenerX) > 0.08
+      || Math.abs(y - lastListenerY) > 0.08
+      || Math.abs(z - lastListenerZ) > 0.08
+      || Math.abs(yaw - lastListenerYaw) > 0.01;
+    if (lastListenerAt !== -Infinity && (!moved || now - lastListenerAt < 0.05)) return;
+    lastListenerAt = now;
+    lastListenerX = x;
+    lastListenerY = y;
+    lastListenerZ = z;
+    lastListenerYaw = yaw;
+    const fx = -Math.sin(yaw);
+    const fz = -Math.cos(yaw);
+    if (listener.positionX) {
+      listener.positionX.value = x;
+      listener.positionY.value = y;
+      listener.positionZ.value = z;
+      listener.forwardX.value = fx;
+      listener.forwardY.value = 0;
+      listener.forwardZ.value = fz;
+      listener.upX.value = 0;
+      listener.upY.value = 1;
+      listener.upZ.value = 0;
+    } else {
+      listener.setPosition?.(x, y, z);
+      listener.setOrientation?.(fx, 0, fz, 0, 1, 0);
+    }
+  }
+
+  function playFootstep(surface = 'grass') {
+    const name = String(surface).toLowerCase();
+    const jitter = (Math.random() - 0.5) * 18;
+    if (name.includes('wood') || name.includes('pier') || name.includes('boardwalk')) {
+      burst({ frequency: 540, duration: 0.08, volume: 0.045 });
+      tone(142 + jitter, 0.095, 0.022, 'triangle', 74);
+    } else if (name.includes('concrete') || name.includes('floor') || name.includes('stone')) {
+      burst({ frequency: 1450, duration: 0.06, volume: 0.038, highpass: true });
+      tone(168 + jitter, 0.05, 0.015, 'sine', 96);
+    } else if (name.includes('gravel') || name.includes('road')) {
+      burst({ frequency: 1650, duration: 0.115, volume: 0.044, highpass: true });
+      burst({ frequency: 820, duration: 0.08, volume: 0.03 });
+      tone(98 + jitter * 0.5, 0.075, 0.01, 'sine', 62);
+    } else if (name.includes('wet') || name.includes('mud') || name.includes('shore')) {
+      burst({ frequency: 1200, duration: 0.11, volume: 0.055 });
+      tone(92 + jitter * 0.7, 0.085, 0.013, 'sine', 55);
+    } else {
+      burst({ frequency: 610, duration: 0.095, volume: 0.032 });
+      tone(86 + jitter * 0.5, 0.08, 0.009, 'sine', 52);
+    }
   }
 
   function playCreak() {
@@ -471,6 +661,203 @@ export function createAudio() {
     rumble.start(startAt, Math.random() * 1.6, 4.85);
   }
 
+  function playFoghorn(pan = -0.35, position = LANDMARK_AUDIO_SOURCES.lighthouseFoghorn) {
+    if (!context || context.state !== 'running') return;
+    // Distant two-tone nautical foghorn rolling across misty water.
+    const output = spatialOutput(position, pan, 65, 900);
+    const now = context.currentTime;
+    const duration = 3.8;
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(210, now);
+    filter.frequency.linearRampToValueAtTime(295, now + 0.9);
+    filter.frequency.linearRampToValueAtTime(160, now + duration);
+    filter.Q.value = 1.4;
+    const env = context.createGain();
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.exponentialRampToValueAtTime(0.042, now + 0.55);
+    env.gain.setValueAtTime(0.036, now + 2.35);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    filter.connect(env).connect(output);
+
+    for (const [hz, type, weight] of [
+      [69.3, 'sawtooth', 0.68],
+      [103.8, 'triangle', 0.34],
+      [68.4, 'sine', 0.3],
+    ]) {
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(hz, now);
+      osc.frequency.linearRampToValueAtTime(hz * 0.985, now + duration);
+      gain.gain.value = weight;
+      osc.connect(gain).connect(filter);
+      osc.start(now);
+      osc.stop(now + duration + 0.05);
+    }
+  }
+
+  function playBuoyBell(pan = 0.35, position = LANDMARK_AUDIO_SOURCES.offshoreBuoy) {
+    if (!context || context.state !== 'running') return;
+    // Faint, weathered brass bell rocking on an offshore buoy.
+    const output = spatialOutput(position, pan, 45, 700);
+    const now = context.currentTime;
+    const strikes = [0, 1.35 + Math.random() * 0.55];
+    for (const offset of strikes) {
+      const at = now + offset;
+      const strength = offset === 0 ? 1 : 0.62;
+      for (const [hz, decay, levelGain] of [
+        [293.66, 2.4, 0.014],
+        [442.5, 1.75, 0.008],
+        [698.4, 1.15, 0.0045],
+      ]) {
+        const osc = context.createOscillator();
+        const gain = context.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(hz, at);
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(levelGain * strength, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + decay);
+        osc.connect(gain).connect(output);
+        osc.start(at);
+        osc.stop(at + decay + 0.04);
+      }
+    }
+  }
+
+  function playRadioDrift(pan = 0, position = LANDMARK_AUDIO_SOURCES.radioHouse) {
+    if (!context || context.state !== 'running' || !noise) return;
+    // Faint shortwave static sweep + distant 3-pulse carrier whisper near aerials.
+    const output = spatialOutput(position, pan, 26, 260);
+    const now = context.currentTime;
+    const hiss = context.createBufferSource();
+    hiss.buffer = noise;
+    const bp = context.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1400, now);
+    bp.frequency.exponentialRampToValueAtTime(2400, now + 0.7);
+    bp.frequency.exponentialRampToValueAtTime(980, now + 1.6);
+    bp.Q.value = 3.2;
+    const hissEnv = context.createGain();
+    hissEnv.gain.setValueAtTime(0.0001, now);
+    hissEnv.gain.linearRampToValueAtTime(0.014, now + 0.35);
+    hissEnv.gain.exponentialRampToValueAtTime(0.0001, now + 1.65);
+    hiss.connect(bp).connect(hissEnv).connect(output);
+    hiss.start(now, Math.random() * 2, 1.7);
+
+    for (const [offset, hz, len] of [[0.2, 880, 0.16], [0.55, 880, 0.14], [0.95, 784, 0.34]]) {
+      const at = now + offset;
+      const osc = context.createOscillator();
+      const gain = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, at);
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.linearRampToValueAtTime(0.006, at + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      osc.connect(gain).connect(output);
+      osc.start(at);
+      osc.stop(at + len + 0.03);
+    }
+  }
+
+  function playMooringCreak(pan = 0, position = LANDMARK_AUDIO_SOURCES.southMooring) {
+    if (!context || context.state !== 'running') return;
+    // Low weathered timber/rope groan beside the landing pier.
+    const output = spatialOutput(position, pan, 18, 180);
+    const now = context.currentTime;
+    const duration = 0.9 + Math.random() * 0.45;
+    const osc = context.createOscillator();
+    const filter = context.createBiquadFilter();
+    const env = context.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(64 + Math.random() * 14, now);
+    osc.frequency.linearRampToValueAtTime(48, now + duration);
+    filter.type = 'bandpass';
+    filter.frequency.value = 185;
+    filter.Q.value = 4.2;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.016, now + 0.14);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    osc.connect(filter).connect(env).connect(output);
+    osc.start(now);
+    osc.stop(now + duration + 0.04);
+  }
+
+  function playPageTurn() {
+    burst({ frequency: 2400, duration: 0.14, volume: 0.032, highpass: true });
+    burst({ frequency: 1150, duration: 0.09, volume: 0.018 });
+  }
+
+  function playFireCrackle(position = LANDMARK_AUDIO_SOURCES.lodgeStove, intensity = 0.7) {
+    if (!context || context.state !== 'running' || !noise) return;
+    const output = spatialOutput(position, 0, 3.2, 22);
+    const strength = clamp(intensity, 0.1, 1);
+    const now = context.currentTime;
+    const pops = Math.random() > 0.45 ? 2 : 1;
+    for (let i = 0; i < pops; i += 1) {
+      const at = now + i * (0.04 + Math.random() * 0.09);
+      const src = context.createBufferSource();
+      src.buffer = noise;
+      const bp = context.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1900 + Math.random() * 1900;
+      bp.Q.value = 2.6;
+      const env = context.createGain();
+      env.gain.setValueAtTime(0.0001, at);
+      env.gain.exponentialRampToValueAtTime((0.035 + Math.random() * 0.04) * strength, at + 0.004);
+      env.gain.exponentialRampToValueAtTime(0.0001, at + 0.035 + Math.random() * 0.04);
+      src.connect(bp).connect(env).connect(output);
+      src.start(at, Math.random() * 2.5, 0.09);
+    }
+  }
+
+  function playHeartbeat(strength = 0.5) {
+    if (!context || context.state !== 'running') return;
+    if (elapsed < nextHeartbeatAt) return;
+    const level = clamp(strength, 0.1, 1);
+    nextHeartbeatAt = elapsed + (1.05 - level * 0.35);
+    const now = context.currentTime;
+    for (const [offset, hz, amp, len] of [
+      [0, 58, 0.065 * level, 0.16],
+      [0.19, 49, 0.042 * level, 0.2],
+    ]) {
+      const at = now + offset;
+      const osc = context.createOscillator();
+      const env = context.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(hz, at);
+      osc.frequency.exponentialRampToValueAtTime(34, at + len);
+      env.gain.setValueAtTime(0.0001, at);
+      env.gain.linearRampToValueAtTime(amp, at + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.0001, at + len);
+      osc.connect(env).connect(master);
+      osc.start(at);
+      osc.stop(at + len + 0.03);
+    }
+  }
+
+  function playPumpThrum(position = LANDMARK_AUDIO_SOURCES.pumpHouse, intensity = 0.6) {
+    if (!context || context.state !== 'running') return;
+    const output = spatialOutput(position, 0, 8, 46);
+    const strength = clamp(intensity, 0.1, 1);
+    const now = context.currentTime;
+    const osc = context.createOscillator();
+    const filter = context.createBiquadFilter();
+    const env = context.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(48, now);
+    osc.frequency.linearRampToValueAtTime(44, now + 0.72);
+    filter.type = 'lowpass';
+    filter.frequency.value = 140;
+    filter.Q.value = 2.0;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.022 * strength, now + 0.12);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.78);
+    osc.connect(filter).connect(env).connect(output);
+    osc.start(now);
+    osc.stop(now + 0.82);
+  }
+
   function setVolume(value) {
     volume = level(value, volume);
     if (context && context.state !== 'closed') {
@@ -513,14 +900,18 @@ export function createAudio() {
     runningSources.length = 0;
     context = null;
     noise = null;
-    master = seaGain = windGain = rainGain = humGain = engineGain = null;
+    master = ambienceFilter = seaGain = windGain = rainGain = humGain = engineGain = null;
     engineLow = engineHigh = null;
     recordedGains = recordedBuffers = null;
     waveBuffers = [];
+    lastListenerAt = -Infinity;
+    lastListenerX = lastListenerY = lastListenerZ = lastListenerYaw = Infinity;
     return closing.state === 'closed' ? Promise.resolve() : closing.close().catch(() => {});
   }
 
-  return { start, update, playInteraction, playRadio, playFootstep,
+  return { start, update, setListener, playInteraction, playRadio, playFootstep,
     playCreak, playFallStart, playFallImpact, playBirdCall, playThunder,
+    playFoghorn, playBuoyBell, playRadioDrift, playMooringCreak, playPageTurn,
+    playFireCrackle, playHeartbeat, playPumpThrum,
     setVehicleEngine, setVolume, setSeaVolume, setMuted, dispose };
 }

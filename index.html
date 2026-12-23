@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#08141a" />
+    <link rel="icon" type="image/svg+xml" href="/assets/branding/islandworld-icon.svg" />
     <title>Island World</title>
     <style>html,body{margin:0;background:#08141a;color:#e9eee9;font-family:Arial,sans-serif}#loading{position:fixed;inset:0;z-index:30;display:grid;place-items:center;background:#08141a;text-align:center;padding:2rem}#loading[hidden]{display:none}</style>
   </head>
@@ -13,37 +14,93 @@
     </div>
     <main id="game" aria-label="Explorable island world"></main>
     <div id="vignette" aria-hidden="true"></div>
+    <div id="vital-vignette" aria-hidden="true"></div>
+    <div id="rain-lens" aria-hidden="true"></div>
+    <div id="film-grain" aria-hidden="true"></div>
     <div id="lighthouse-glare" aria-hidden="true"></div>
     <div id="hud" hidden>
-      <div class="hud-top"><strong>ISLAND WORLD</strong><span id="weather-label">MIST</span><button id="menu-button" type="button">MENU · ESC</button></div>
+      <div class="hud-top"><strong>ISLAND WORLD</strong><span id="fps-hud" hidden></span><span id="weather-label">MIST</span><button id="journal-button" type="button">LOGS <span id="journal-count">0/9</span> · J</button><button id="menu-button" type="button">MENU · ESC</button></div>
+      <div id="compass-hud" hidden aria-hidden="true"></div>
       <div id="place-label">SOUTH LANDING</div>
+      <div id="waypoint-hud" hidden></div>
+      <div id="place-banner" hidden aria-live="polite"><span id="place-banner-sub"></span><strong id="place-banner-title"></strong></div>
       <div id="crosshair" aria-hidden="true">·</div>
+      <div id="dialogue-bar" hidden role="status" aria-live="polite"></div>
       <div id="interaction" hidden></div>
       <div id="vehicle-hud" hidden></div>
       <div id="drone-hud" hidden>DRONE VIEW <span id="drone-altitude"></span></div>
       <div id="stance-hud" hidden></div>
       <div id="stamina-hud" hidden><span id="stamina-label">STAMINA</span><div id="stamina-meter" role="progressbar" aria-label="Stamina" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"><span id="stamina-fill"></span></div></div>
-      <div class="controls-hint">WASD MOVE · Q / TAB WEAPON WHEEL · H HOLSTER · C CROUCH · Z PRONE · E USE · ESC MENU</div>
+      <div class="controls-hint">WASD MOVE · E USE · J LOGS · M MAP · P CLEAN HUD · F LIGHT · ESC MENU</div>
     </div>
     <section id="screen" class="screen" aria-label="Island World menu">
       <div class="screen-card">
-        <div class="eyebrow">AN EXPLORABLE COASTAL WORLD</div>
+        <div class="eyebrow">GREYWAKE ISLAND · AN EXPLORABLE COASTAL NOIR</div>
         <h1>ISLAND<br><em>WORLD</em></h1>
-        <p>A wild island above the sea. Walk the high cliffs, enter the weathered buildings, drive its roads, and watch storms move across the water. This world is ready for a new game.</p>
+        <p>A windswept rock above black Atlantic water. Walk the cliff paths, read the nine recovered station logs, drive its weathered roads, and listen as storms roll in past the lighthouse.</p>
         <button id="start-button" class="primary" type="button">EXPLORE THE ISLAND <span>→</span></button>
         <a class="android-download-link" href="/android.html" target="_blank" rel="noopener">GET THE ANDROID APP ↗</a>
         <div class="settings-grid">
           <label>WEATHER <select id="weather-select" aria-label="Weather"><option value="auto">Moving weather fronts</option><option value="clear">Clear skies</option><option value="mist">Mist</option><option value="rain">Rain</option><option value="storm">Thunderstorm</option></select></label>
           <label>TIME <select id="time-select" aria-label="Time of day"><option value="auto">Day and night cycle</option><option value="dawn">Dawn</option><option value="noon">Noon</option><option value="dusk">Dusk</option><option value="night">Night</option></select></label>
+          <label>VISUAL <select id="mood-select" aria-label="Visual mood"><option value="noir">Coastal Noir</option><option value="natural">Natural</option></select></label>
+          <label>QUALITY <select id="quality-select" aria-label="Render resolution quality"><option value="auto">Auto (device default)</option><option value="high">High sharpness</option><option value="balanced">Balanced</option><option value="performance">Performance</option></select></label>
+          <label>FPS <select id="fps-select" aria-label="Frame rate counter"><option value="off">Hidden</option><option value="on">Shown</option></select></label>
+          <label>AMBIENCE <select id="ambience-select" aria-label="Ambience mode"><option value="noir">Noir drone + piano</option><option value="piano">Piano only</option><option value="off">Environmental only</option></select></label>
+          <label>SUBTITLES <select id="subtitles-select" aria-label="Dialogue subtitles"><option value="on">Shown</option><option value="off">Hidden</option></select></label>
+          <label>SCORE <output id="score-value">55%</output><input id="score-volume" type="range" min="0" max="100" step="5" value="55" /></label>
           <label>PIANO <output id="music-value">40%</output><input id="music-volume" type="range" min="0" max="100" step="5" value="40" /></label>
           <label>SEA <output id="sea-value">100%</output><input id="sea-volume" type="range" min="0" max="100" step="5" value="100" /></label>
         </div>
-        <p class="smallprint">Desktop: WASD move · mouse look · Shift sprint (uses stamina) · C crouch · Z prone · H holster or draw · hold Q or Tab for weapon wheel (tap to cycle) · left click fire or use (hold for SMG / LMG) · right click aim · R reload · E talk / pick up / drive · G drone · M map · F flashlight · U audio · Esc menu<br>Landscape touch: left stick move · drag right to look · tap SPRINT to toggle running · hold FIRE for automatic weapons · tap AIM to toggle aiming · POSE cycles crouch, prone and standing · WHEEL selects equipment or unarmed · MORE opens map, drone, light and audio</p>
+        <div class="ost-bar" aria-label="Custom local soundtrack player">
+          <div class="ost-meta">
+            <span class="ost-label">SOUNDTRACK</span>
+            <span id="ost-track-name">Forget Me Not</span>
+          </div>
+          <div class="ost-actions">
+            <label class="ost-btn ost-upload">LOAD LOCAL OST<input id="ost-file-input" type="file" accept="audio/*" multiple hidden /></label>
+            <button id="ost-prev" class="ost-btn" type="button" aria-label="Previous track">‹</button>
+            <button id="ost-next" class="ost-btn" type="button" aria-label="Next track">›</button>
+            <button id="ost-clear" class="ost-btn" type="button" hidden aria-label="Restore built-in soundtrack">RESET</button>
+          </div>
+          <p class="ost-hint">Plays your own local audio files in-browser (never uploaded). Supports .mp3, .ogg, .flac, .wav.</p>
+        </div>
+        <p class="smallprint">Desktop: WASD move · mouse look · Shift sprint · C crouch · Z prone · H holster · Q/Tab weapon wheel · E talk / pick up / read / drive · J field journal · M survey chart · P clean photo HUD · G drone · F flashlight · U audio · Esc menu<br>Landscape touch: left stick move · drag right to look · POSE/SPRINT/WHEEL · MORE opens map, drone, light and audio</p>
       </div>
-      <div class="screen-foot">GREYWAKE ISLAND · WORLD FOUNDATION</div>
+      <div class="screen-foot">GREYWAKE ISLAND · COASTAL NOIR EDITION</div>
     </section>
     <section id="map-panel" class="panel" hidden aria-label="Island map">
-      <div class="panel-card"><div class="panel-head"><h2>ISLAND MAP</h2><button id="map-close" type="button" aria-label="Close map">×</button></div><div id="map-content"></div><p class="smallprint">Pale marker: your position. Select M or Escape to close.</p></div>
+      <div class="panel-card"><div class="panel-head"><div><div class="eyebrow">HYDROGRAPHIC SURVEY CHART</div><h2>GREYWAKE ISLAND</h2></div><button id="map-close" type="button" aria-label="Close map">×</button></div><div id="map-meta" class="map-meta"></div><div id="map-content"></div><div class="map-pin-bar"><span id="map-pin-status">Click any landmark or log dot to pin a compass waypoint.</span><button id="map-clear-pin" class="ost-btn" type="button" hidden>CLEAR PIN</button></div><div class="map-legend"><span><i class="legend-dot player"></i>You (heading)</span><span><i class="legend-dot pin"></i>Pinned waypoint</span><span><i class="legend-dot unread"></i>Unread log</span><span><i class="legend-dot read"></i>Recovered log</span><span><i class="legend-dot site"></i>Landmark</span></div><p class="smallprint">Select M or Escape to close.</p></div>
+    </section>
+    <section id="log-panel" class="panel" hidden aria-label="Field log dossier">
+      <article class="panel-card log-card">
+        <div class="panel-head">
+          <div><div id="log-kicker" class="eyebrow">GREYWAKE ARCHIVE</div><h2 id="log-title">Field Log</h2></div>
+          <button id="log-close" type="button" aria-label="Close field log">×</button>
+        </div>
+        <div id="log-meta" class="log-meta"></div>
+        <p id="log-excerpt" class="log-excerpt"></p>
+        <div id="log-body" class="log-body"></div>
+        <div class="log-foot"><span id="log-progress"></span><span>PRESS E OR ESC TO CLOSE</span></div>
+      </article>
+    </section>
+    <section id="journal-panel" class="panel" hidden aria-label="Field log journal">
+      <div class="panel-card journal-card">
+        <div class="panel-head">
+          <div><div class="eyebrow">GREYWAKE ARCHIVE · FIELD JOURNAL</div><h2 id="journal-heading">Recovered Logs</h2></div>
+          <button id="journal-close" type="button" aria-label="Close field journal">×</button>
+        </div>
+        <div class="journal-progress" aria-hidden="true"><div id="journal-progress-fill"></div></div>
+        <div id="journal-complete-banner" class="journal-complete" hidden>ALL 9 / 9 STATION LOGS RECOVERED · ARCHIVE COMPLETE</div>
+        <div class="journal-grid">
+          <div id="journal-list" class="journal-list" role="tablist" aria-label="Station log entries"></div>
+          <article id="journal-reader" class="journal-reader"></article>
+        </div>
+        <div class="log-foot">
+          <button id="journal-reset" class="ost-btn" type="button">RESET LOG PROGRESS</button>
+          <span>PRESS J OR ESC TO CLOSE</span>
+        </div>
+      </div>
     </section>
     <div id="touch-controls" hidden>
       <div id="touch-look" aria-label="Look around"></div>

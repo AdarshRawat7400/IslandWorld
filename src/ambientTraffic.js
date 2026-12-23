@@ -296,15 +296,23 @@ export function createAmbientTraffic(scene, terrainHeight, {
   }
 
   function nearbyVehicle(x, z, range = 20) {
-    let nearest = null;
-    for (const vehicle of vehicles) {
+    const rangeSq = range * range;
+    let bestVehicle = null;
+    let bestDistSq = rangeSq + 1e-9;
+    for (let i = 0; i < vehicles.length; i += 1) {
+      const vehicle = vehicles[i];
       if (!vehicle.visible) continue;
-      const distance = Math.hypot(x - vehicle.x, z - vehicle.z);
-      if (distance <= range && (!nearest || distance < nearest.distance)) {
-        nearest = { vehicle, distance, speed: vehicle.speed };
+      const dx = x - vehicle.x;
+      const dz = z - vehicle.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq <= rangeSq && distSq < bestDistSq) {
+        bestVehicle = vehicle;
+        bestDistSq = distSq;
       }
     }
-    return nearest;
+    return bestVehicle
+      ? { vehicle: bestVehicle, distance: Math.sqrt(bestDistSq), speed: bestVehicle.speed }
+      : null;
   }
 
   function blocksMove(fromX, fromZ, toX, toZ, radius = 0.35) {
@@ -321,15 +329,22 @@ export function createAmbientTraffic(scene, terrainHeight, {
     const end = vehicle.direction > 0 ? vehicle.path.length * vehicle.spec.max
       : vehicle.path.length * vehicle.spec.min;
     const available = Math.max(0, (end - vehicle.progress) * vehicle.direction);
-    const others = vehicles.filter((other) => other !== vehicle && other.visible);
-    for (const ahead of [4, 8, 13, 18]) {
+    const aheadSteps = [4, 8, 13, 18];
+    for (let s = 0; s < aheadSteps.length; s += 1) {
+      const ahead = aheadSteps[s];
       if (ahead >= available) break;
       const pose = roadPose(vehicle.path, vehicle.progress + vehicle.direction * ahead,
         vehicle.direction, vehicle.spec.lane);
       if (actorDistance(pose, player) < (playerVehicle ? 8.0 : 5.8)) return ahead;
-      if (parkedVehicles.some((parked) => actorDistance(pose, parked) <
-        (parked.length || 5.15) * 0.5 + vehicle.length * 0.5 + 1.5)) return ahead;
-      if (others.some((other) => actorDistance(pose, other) < 7.5)) return ahead;
+      for (let i = 0; i < parkedVehicles.length; i += 1) {
+        const parked = parkedVehicles[i];
+        if (actorDistance(pose, parked) <
+          (parked.length || 5.15) * 0.5 + vehicle.length * 0.5 + 1.5) return ahead;
+      }
+      for (let i = 0; i < vehicles.length; i += 1) {
+        const other = vehicles[i];
+        if (other !== vehicle && other.visible && actorDistance(pose, other) < 7.5) return ahead;
+      }
       if (!isRoad(pose.x, pose.z, 0.3)) return ahead;
       if (typeof canPlace === 'function' &&
         !(ahead === 4 ? bodyFits(vehicle, pose, canPlace)

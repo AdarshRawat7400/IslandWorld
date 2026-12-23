@@ -136,8 +136,10 @@ export function createHarborProps(scene, {
         post.castShadow = true;
         root.add(post);
       }
+      const meshes = [];
+      root.traverse((child) => { if (child.isMesh) meshes.push(child); });
       group.add(root);
-      objects.set(site.id, root);
+      objects.set(site.id, { root, meshes, shadow: true });
     }
   }
 
@@ -154,30 +156,49 @@ export function createHarborProps(scene, {
     }
   }
 
+  const loadDistSq = LOAD_DISTANCE * LOAD_DISTANCE;
+  const visibleDistSq = VISIBLE_DISTANCE * VISIBLE_DISTANCE;
+  const shadowDistSq = SHADOW_DISTANCE * SHADOW_DISTANCE;
+
   function update(camera, elapsed = 0, rain = 0) {
     const x = camera.position.x, z = camera.position.z;
-    for (const site of sites) {
-      const distanceSq = (site.x - x) ** 2 + (site.z - z) ** 2;
-      if (distanceSq < LOAD_DISTANCE ** 2) ensureLoaded(site.model);
-      const root = objects.get(site.id);
-      if (!root) continue;
-      root.visible = distanceSq < VISIBLE_DISTANCE ** 2;
-      if (!root.visible) continue;
+    for (let i = 0; i < sites.length; i += 1) {
+      const site = sites[i];
+      const dx = site.x - x;
+      const dz = site.z - z;
+      const distanceSq = dx * dx + dz * dz;
+      if (distanceSq < loadDistSq) ensureLoaded(site.model);
+      const entry = objects.get(site.id);
+      if (!entry) continue;
+      const visible = distanceSq < visibleDistSq;
+      entry.root.visible = visible;
+      if (!visible) continue;
       if (site.surface === 'sea') {
-        root.position.y = waterHeight(site.x, site.z, elapsed) - site.immersion;
-        root.rotation.z = Math.sin(elapsed * 0.72 + site.x) * (0.022 + rain * 0.028);
-        root.rotation.x = Math.cos(elapsed * 0.63 + site.z) * (0.018 + rain * 0.024);
+        entry.root.position.y = waterHeight(site.x, site.z, elapsed) - site.immersion;
+        entry.root.rotation.z = Math.sin(elapsed * 0.72 + site.x) * (0.022 + rain * 0.028);
+        entry.root.rotation.x = Math.cos(elapsed * 0.63 + site.z) * (0.018 + rain * 0.024);
       }
-      const shadow = distanceSq < SHADOW_DISTANCE ** 2;
-      root.traverse((child) => { if (child.isMesh) child.castShadow = shadow; });
+      const shadow = distanceSq < shadowDistSq;
+      if (shadow !== entry.shadow) {
+        entry.shadow = shadow;
+        for (let m = 0; m < entry.meshes.length; m += 1) {
+          entry.meshes[m].castShadow = shadow;
+        }
+      }
     }
   }
 
   return {
     group, sites, colliders, update,
     collides(x, z, radius = 0) {
-      return colliders.some((item) => (item.x - x) ** 2 + (item.z - z) ** 2
-        < (item.radius + radius) ** 2);
+      for (let i = 0; i < colliders.length; i += 1) {
+        const item = colliders[i];
+        const dx = item.x - x;
+        const dz = item.z - z;
+        const limit = item.radius + radius;
+        if (dx * dx + dz * dz < limit * limit) return true;
+      }
+      return false;
     },
   };
 }

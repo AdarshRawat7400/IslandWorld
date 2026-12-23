@@ -334,16 +334,27 @@ export function createFireAtmosphere(scene, terrainHeight, { quality = 'desktop'
   });
 
   const localCamera = new THREE.Vector3();
+  const objectVisSq = OBJECT_VISIBILITY_METRES * OBJECT_VISIBILITY_METRES;
+  function syncVolumeCamera(mesh, camera) {
+    if (!mesh?.visible) return;
+    mesh.updateWorldMatrix(true, false);
+    mesh.worldToLocal(localCamera.copy(camera));
+    mesh.material.uniforms.uCameraLocal.value.copy(localCamera);
+  }
   function update(elapsed = 0, { weather = 'mist', cameraPosition = null } = {}) {
     const time = Number.isFinite(elapsed) ? elapsed : 0;
     const camera = cameraPosition && [cameraPosition.x, cameraPosition.y,
       cameraPosition.z].every(Number.isFinite) ? cameraPosition : null;
     const storm = weather === 'storm';
     const rain = weather === 'rain' || storm;
-    for (const source of sources) {
+    for (let i = 0; i < sources.length; i += 1) {
+      const source = sources[i];
+      if (camera && source.root.position.distanceToSquared(camera) > objectVisSq) {
+        source.root.visible = false;
+        continue;
+      }
       const distance = camera ? source.root.position.distanceTo(camera) : 0;
-      source.root.visible = distance <= OBJECT_VISIBILITY_METRES;
-      if (!source.root.visible) continue;
+      source.root.visible = true;
       const visibleVolume = distance <= VOLUME_VISIBILITY_METRES;
       source.flame.visible = visibleVolume;
       if (source.smoke) source.smoke.visible = visibleVolume && distance < 30;
@@ -362,12 +373,8 @@ export function createFireAtmosphere(scene, terrainHeight, { quality = 'desktop'
           storm ? 0.46 : 0.22);
       }
       if (camera && visibleVolume) {
-        for (const mesh of [source.flame, source.smoke]) {
-          if (!mesh?.visible) continue;
-          mesh.updateWorldMatrix(true, false);
-          mesh.worldToLocal(localCamera.copy(camera));
-          mesh.material.uniforms.uCameraLocal.value.copy(localCamera);
-        }
+        syncVolumeCamera(source.flame, camera);
+        syncVolumeCamera(source.smoke, camera);
       }
     }
   }

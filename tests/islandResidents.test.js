@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
-import { RESIDENT_SITES, selectResidentSites } from '../src/islandResidents.js';
+import { RESIDENT_SITES, pickResidentLine, selectResidentSites } from '../src/islandResidents.js';
 import { isRoad } from '../src/roads.js';
 import { isLake } from '../src/inlandLake.js';
 import { createWorld } from '../src/world.js';
@@ -48,4 +48,15 @@ test('resident placement tries a safe alternate without crowding another person'
   });
   assert.deepEqual(selected.map(({ id, x, z }) => [id, x, z]),
     [['first', 5, 0], ['second', 9, 0]]);
+});
+
+test('pickResidentLine prefers recovered-log line, then storm, night, and default', () => {
+  const tamsin = RESIDENT_SITES.find((p) => p.id === 'dockhand');
+  assert.equal(pickResidentLine(tamsin, { weather: 'clear', night: false }), tamsin.line);
+  assert.equal(pickResidentLine(tamsin, { weather: 'clear', night: true }), tamsin.nightLine);
+  assert.equal(pickResidentLine(tamsin, { weather: 'storm', night: true }), tamsin.stormLine);
+  assert.equal(
+    pickResidentLine(tamsin, { weather: 'storm', night: true, discoveredLogs: new Set([tamsin.logId]) }),
+    tamsin.afterLogLine,
+  );
 });
