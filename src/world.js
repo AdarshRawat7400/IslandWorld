@@ -8,6 +8,7 @@ import { PRISON_LAYOUT } from './setDressing.js';
 import { CLIFF_FALL } from './cliffFall.js';
 import { createInlandLake, isLake, lakeWaterHeight, sculptLakeTerrain } from './inlandLake.js';
 import { createOceanWaveField, OCEAN_WAVE_GLSL } from './oceanWaveField.js';
+import { createWaterNormalTexture } from './waterTextures.js';
 import { createDistantIslands } from './distantIslands.js';
 import { createOffshoreLighthouse } from './offshoreLighthouse.js';
 import { MAIN_LIGHTHOUSE_SITE } from './worldSites.js';
@@ -607,7 +608,7 @@ function makeSeaCliffs(renderedTerrainHeight) {
   return mesh;
 }
 
-function makeSea(waveField, renderProfile) {
+function makeSea(waveField, renderProfile, waterNormalTexture) {
   const nearHalfSize = 360;
   const uniforms = {
     uTime: { value: 0 },
@@ -619,6 +620,13 @@ function makeSea(waveField, renderProfile) {
     uFog: { value: new THREE.Color(WEATHER.mist.fog) },
     uDeep: { value: new THREE.Color(WEATHER.mist.seaDeep) },
     uLight: { value: new THREE.Color(WEATHER.mist.seaLight) },
+    uSkyZenith: { value: new THREE.Color(WEATHER.mist.sky) },
+    uCloud: { value: new THREE.Color(WEATHER.mist.cloud) },
+    uSunColor: { value: new THREE.Color(WEATHER.mist.sun) },
+    uRain: { value: 0 },
+    uNight: { value: 0 },
+    uLightning: { value: 0 },
+    uNormalMap: { value: waterNormalTexture },
     ...waveField.uniforms,
   };
   const vertexShader = `
@@ -684,33 +692,102 @@ function makeSea(waveField, renderProfile) {
       uniform vec3 uFog;
       uniform vec3 uDeep;
       uniform vec3 uLight;
+      uniform vec3 uSkyZenith;
+      uniform vec3 uCloud;
+      uniform vec3 uSunColor;
+      uniform float uRain;
+      uniform float uNight;
+      uniform float uLightning;
+      uniform sampler2D uNormalMap;
+
+      vec2 sampleSeaDetail(vec2 xz, float camDist) {
+        float speed = 0.018 + uWind * 0.024;
+        vec2 drift = uWindDirection * (uTime * speed);
+        vec2 uv0 = xz * 0.013 + drift * 0.65;
+        vec2 uv1 = mat2(0.80, -0.60, 0.60, 0.80) * (xz * 0.028) - drift * 0.52 + vec2(0.31, 0.19);
+        vec2 uv2 = mat2(0.36, 0.93, -0.93, 0.36) * (xz * 0.068) + vec2(uTime * 0.026, -uTime * 0.021);
+        vec2 uv3 = mat2(-0.64, 0.77, -0.77, -0.64) * (xz * 0.16) + vec2(-uTime * 0.041, uTime * 0.033);
+
+        vec2 n0 = texture2D(uNormalMap, uv0).xy * 2.0 - 1.0;
+        vec2 n1 = texture2D(uNormalMap, uv1).xy * 2.0 - 1.0;
+        vec2 n2 = texture2D(uNormalMap, uv2).xy * 2.0 - 1.0;
+        vec2 n3 = texture2D(uNormalMap, uv3).xy * 2.0 - 1.0;
+
+        float midFade = 1.0 - smoothstep(140.0, 950.0, camDist);
+        float fineFade = 1.0 - smoothstep(45.0, 290.0, camDist);
+        float chop = mix(0.42, 1.08, clamp(uWind * 0.55, 0.0, 1.0)) + uRain * 0.22;
+
+        return (n0 * 0.40 + n1 * (0.30 + 0.12 * midFade)
+          + n2 * (0.28 * midFade + 0.07)
+          + n3 * (0.22 * fineFade)) * chop;
+      }
+
       void main() {
-        // The distant, cheap plane has a square opening for the moving, finely
-        // tessellated swell patch. Both surfaces meet at flat water level.
+        // The distant plane has a square opening for the moving, finely
+        // tessellated swell patch. Both surfaces sample the same world-space
+        // normal field so the boundary blends seamlessly.
         if (uNear < 0.5 && max(abs(vWorld.x - uCenter.x), abs(vWorld.z - uCenter.y)) < 355.0) discard;
-        vec2 acrossWind = vec2(-uWindDirection.y, uWindDirection.x);
-        float a = sin(dot(vWorld.xz, uWindDirection) * 0.065
-          + uTime * (0.5 + uWind * 0.45));
-        float b = sin(dot(vWorld.xz, acrossWind) * 0.095
-          - uTime * (0.35 + uWind * 0.5));
-        float c = sin(dot(vWorld.xz, uWindDirection + acrossWind * 0.42) * 0.18
-          + uTime * 0.72);
-        vec3 normal = normalize(vWaveNormal);
-        vec3 viewDirection = normalize(cameraPosition - vWorld);
-        float skyReflection = pow(1.0 - clamp(dot(normal, viewDirection), 0.0, 1.0), 2.8);
-        float softLight = max(dot(normal, normalize(uLightDirection)), 0.0);
-        float wave = 0.31 + 0.24 * softLight + 0.12 * a * b
-          + 0.045 * c + vCrest * 0.08 + skyReflection * 0.2;
-        vec3 color = mix(uDeep, uLight, clamp(wave, 0.0, 1.0));
-        float glimmer = pow(max(0.0, a * b * softLight), 13.0)
-          * (0.04 + 0.04 * uWind);
-        color += vec3(glimmer);
-        float whitecap = smoothstep(1.05, 1.75, uWind)
-          * pow(max(0.0, a * b * 0.72 + c * 0.28), 7.0) * 0.17;
-        whitecap += smoothstep(0.42, 1.25, vCrest)
-          * smoothstep(0.75, 1.8, uWind) * 0.36;
-        color += vec3(0.62, 0.72, 0.73) * whitecap;
-        float distanceFromCamera = distance(cameraPosition, vWorld);
+
+        vec3 toCamera = cameraPosition - vWorld;
+        float distanceFromCamera = length(toCamera);
+        vec3 viewDirection = toCamera / max(distanceFromCamera, 0.001);
+        vec3 lightDir = normalize(uLightDirection);
+
+        vec2 detailSlope = sampleSeaDetail(vWorld.xz, distanceFromCamera);
+        vec3 normal = normalize(vec3(
+          vWaveNormal.x + detailSlope.x,
+          vWaveNormal.y,
+          vWaveNormal.z + detailSlope.y
+        ));
+
+        // Physical Schlick Fresnel (water IOR 1.333 -> F0 ~ 0.025).
+        float ndotv = clamp(dot(normal, viewDirection), 0.0, 1.0);
+        float fresnel = 0.028 + 0.85 * pow(1.0 - ndotv, 4.2);
+
+        // Deep-water body absorption with broad lighting across Gerstner slopes.
+        float ndotl = max(dot(normal, lightDir), 0.0);
+        float crestFactor = smoothstep(-0.35, 1.15, vCrest);
+        vec3 bodyColor = mix(uDeep, uLight, clamp(0.14 + 0.40 * ndotl + 0.28 * crestFactor, 0.0, 1.0));
+
+        // Subsurface forward scattering through raised backlit wave crests.
+        vec3 scatterDir = normalize(-lightDir + normal * 0.35);
+        float sss = pow(max(0.0, dot(viewDirection, scatterDir)), 3.2)
+          * smoothstep(0.05, 1.1, vCrest + 0.1)
+          * mix(0.45, 0.14, uNight);
+        bodyColor += mix(uLight, vec3(0.09, 0.29, 0.27), 0.42) * sss * 0.72;
+
+        // Atmospheric sky & storm-cloud reflection (with faint cloud shadow variation).
+        vec3 reflectDir = reflect(-viewDirection, normal);
+        float elev = clamp(reflectDir.y, 0.0, 1.0);
+        float cloudPatch = texture2D(uNormalMap,
+          vWorld.xz * 0.0028 + uWindDirection * (uTime * 0.0022)).r;
+        vec3 overhead = mix(uCloud, uSkyZenith, smoothstep(0.08, 0.70, elev) * (0.55 + 0.45 * cloudPatch));
+        vec3 skyReflection = mix(uFog, overhead, pow(elev, 0.46));
+        skyReflection += vec3(0.32, 0.38, 0.46) * uLightning * 0.65;
+
+        vec3 color = mix(bodyColor, skyReflection, clamp(fresnel * 0.76, 0.08, 0.78));
+
+        // Dual-lobe sun/moon specular glint across capillary wave normals.
+        vec3 halfVec = normalize(lightDir + viewDirection);
+        float ndoth = max(dot(normal, halfVec), 0.0);
+        float specBroad = pow(ndoth, 34.0) * 0.11;
+        float specTight = pow(ndoth, 240.0) * (0.95 + 0.28 * uWind);
+        float glintDim = mix(1.0, 0.38, uRain) * mix(1.0, 0.58, uNight);
+        color += uSunColor * (specBroad + specTight) * glintDim;
+
+        // Organic noise-broken whitecaps driven by Gerstner crest height, wave slope, and wind.
+        float foamNoiseA = texture2D(uNormalMap, vWorld.xz * 0.042 + vec2(uTime * 0.015, -uTime * 0.012)).r;
+        float foamNoiseB = texture2D(uNormalMap, vWorld.xz * 0.135 - vec2(uTime * 0.029, uTime * 0.024)).r;
+        float foamNoise = foamNoiseA * 0.62 + foamNoiseB * 0.38;
+        float steepness = length(vWaveNormal.xz);
+        float crestFoam = smoothstep(0.28, 1.05, vCrest + steepness * 1.1)
+          * smoothstep(0.65, 1.65, uWind) * smoothstep(0.36, 0.78, foamNoise);
+        float windStreak = smoothstep(1.05, 1.9, uWind)
+          * smoothstep(0.62, 0.86, foamNoiseA * 0.55 + foamNoiseB * 0.45) * 0.24;
+        float whitecap = clamp(crestFoam * 0.62 + windStreak, 0.0, 0.68);
+        vec3 foamColor = mix(vec3(0.76, 0.84, 0.86), uFog, 0.22);
+        color = mix(color, foamColor, whitecap);
+
         // Match Three.js FogExp2 so the sea fades into the same horizon as land.
         float visibility = exp(-pow(distanceFromCamera * uFogDensity, 2.0));
         gl_FragColor = vec4(mix(uFog, color, visibility), 1.0);
@@ -895,9 +972,18 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
   const renderedTerrainHeight = (x, z) => terrainMeshHeight(terrain, x, z);
   const cliffs = makeSeaCliffs(renderedTerrainHeight);
   const oceanWaves = createOceanWaveField();
-  const sea = makeSea(oceanWaves, renderProfile);
+  const sharedWaterNormals = createWaterNormalTexture(256);
+  const sea = makeSea(oceanWaves, renderProfile, sharedWaterNormals);
   const surf = makeShorelineFoam();
-  const inlandLake = createInlandLake();
+  const inlandLake = createInlandLake({
+    renderProfile,
+    normalTexture: sharedWaterNormals,
+  });
+  const lakeWaterTint = new THREE.Color(0x091c25);
+  const lakeNightTint = new THREE.Color(0x050f16);
+  const lakeCurrentTint = new THREE.Color();
+  const lakeLightColor = new THREE.Color();
+  const lakeLightDir = new THREE.Vector3(-0.32, 0.84, -0.43).normalize();
   const distantIslands = createDistantIslands(scene);
   const lighthouseSite = MAIN_LIGHTHOUSE_SITE;
   let lighthouseGround = renderedTerrainHeight(lighthouseSite.x, lighthouseSite.z);
@@ -1182,6 +1268,35 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
     else sun.intensity += flash * 2.5;
     hemi.intensity += flash * 0.6;
 
+    const lakeWind = windSpeed == null ? current.rain : clamp(windSpeed / 22, 0, 1);
+    sea.uniforms.uSkyZenith.value.copy(scene.background);
+    sea.uniforms.uCloud.value.copy(nightCloud);
+    if (celestial && night > 0.65) {
+      lakeLightColor.copy(moon.color).multiplyScalar(0.75 + flash * 0.6);
+      lakeLightDir.copy(celestial.moonDirection);
+    } else {
+      lakeLightColor.copy(sun.color).multiplyScalar(1 + flash * 0.45);
+      if (celestial?.sunDirection) lakeLightDir.copy(celestial.sunDirection);
+      else lakeLightDir.set(-0.32, 0.84, -0.43).normalize();
+    }
+    sea.uniforms.uSunColor.value.copy(lakeLightColor);
+    sea.uniforms.uRain.value = precipitation;
+    sea.uniforms.uNight.value = night;
+    sea.uniforms.uLightning.value = flash;
+    lakeCurrentTint.copy(lakeWaterTint).lerp(lakeNightTint, night * 0.9);
+    inlandLake.updateAtmosphere({
+      elapsed: elapsed || 0,
+      wind: lakeWind,
+      windDirection,
+      rain: precipitation,
+      fogColor: fog.color,
+      fogDensity: visibleFogDensity,
+      skyColor: scene.background,
+      lightDirection: lakeLightDir,
+      lightColor: lakeLightColor,
+      waterTint: lakeCurrentTint,
+    });
+
     const beaconWeather = {
       night, weather: mode, fogColor: fog.color, fogDensity: visibleFogDensity,
       lightning: flash, cameraPosition: camera.position,
@@ -1204,11 +1319,21 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
     x, z, time, camera.position.x, camera.position.z, oceanWaves,
   );
 
+  function dispose() {
+    inlandLake.dispose();
+    sea.mesh.geometry.dispose();
+    sea.mesh.material.dispose();
+    sea.nearMesh.geometry.dispose();
+    sea.nearMesh.material.dispose();
+    sharedWaterNormals.dispose();
+  }
+
   return {
     update,
     setWeather,
     setIndoor,
     setShelters,
+    dispose,
     shadowLight: sun,
     distantIslands,
     mainLighthouse,

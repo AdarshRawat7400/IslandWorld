@@ -73,9 +73,11 @@ The original 1K `Gone fishing` export is in `public/assets/sketchfab-npcs/`; the
 
 The trees use project-created leaf artwork and the CC0 bark map above. Their placement, proportions, and sway integration are authored for this island. The volumetric cloud shader, celestial lighting, dynamic weather clock, lightning, shoreline surf, rain impacts, and wet-window effects use project-created geometry or shaders. The [Three.js Sky documentation](https://threejs.org/docs/pages/Sky.html) and [Three.js WebGL cloud example](https://threejs.org/examples/webgl_volume_cloud.html) were consulted as rendering references; their shader source was not copied into this project. No Grassworks proprietary code, Free3D grass model, or downloaded cloud/tree model is included.
 
-## Ocean wave code
+## Ocean and lake water code
 
 The shared directional wave spectrum and Gerstner displacement in `src/oceanWaveField.js` are adapted from [Open Water's wave simulation](https://github.com/bob6664569/open-water/blob/285b6ce32057c70191a7fe16c31d979fa383ac64/site/js/simulation/waves.js) by bob6664569 under the MIT License. The same field drives the rendered ocean and sampled boat height and tilt. Only source code was adapted; no Open Water models, textures, audio, or other media are bundled. The full notice is in [`public/THIRD_PARTY_LICENSES.md`](public/THIRD_PARTY_LICENSES.md).
+
+The highland tarn in `src/inlandLake.js` builds on Three.js's built-in MIT-licensed [`Water`](https://threejs.org/docs/#examples/en/objects/Water) addon (`three/addons/objects/Water.js`) for real-time planar mirror reflections, paired with project-created multi-directional Gerstner waves, Fresnel shading, and shoreline foam. Both the lake and ocean surface shaders sample a project-created procedural seamless normal map (`src/waterTextures.js`) with no downloaded water textures.
 
 ## Recorded ambience and music
 

@@ -2495,6 +2495,7 @@ window.addEventListener('pagehide', (event) => {
   ambienceScore.dispose();
   music.dispose();
   sound.dispose();
+  world.dispose?.();
 });
 
 let showcaseRecording = null;
