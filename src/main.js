@@ -108,8 +108,19 @@ THREE.DefaultLoadingManager.onLoad = () => {
 THREE.DefaultLoadingManager.onError = (url) => {
   console.warn(`Could not load island asset: ${url}`);
 };
+let loadingDismissed = false;
 function hideLoadingIfReady() {
-  if (assetsReady && firstFrameRendered) $('loading').hidden = true;
+  if (!assetsReady || !firstFrameRendered || loadingDismissed) return;
+  loadingDismissed = true;
+  const loading = $('loading');
+  if (!loading) return;
+  const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (captureEnabled || reducedMotion) {
+    loading.hidden = true;
+    return;
+  }
+  loading.classList.add('is-fading');
+  setTimeout(() => { loading.hidden = true; }, 440);
 }
 
 const scene = new THREE.Scene();
@@ -196,8 +207,13 @@ const shelterRects = [
   })),
 ];
 world.setShelters(shelterRects);
-const isRoofed = (x, z) => shelterRects.some((roof) =>
-  Math.abs(x - roof.x) < roof.halfWidth && Math.abs(z - roof.z) < roof.halfDepth);
+const isRoofed = (x, z) => {
+  for (let i = 0; i < shelterRects.length; i += 1) {
+    const roof = shelterRects[i];
+    if (Math.abs(x - roof.x) < roof.halfWidth && Math.abs(z - roof.z) < roof.halfDepth) return true;
+  }
+  return false;
+};
 const wetWindows = addWetWindows(scene, SITES, world.terrainHeight);
 const rainEffects = createRainEffects(scene, camera, world.terrainHeight,
   world.waterHeight, isRoofed, world.lakeWaterHeight,
@@ -436,14 +452,20 @@ function toggleImmersionHud() {
   showToast(immersionHudHidden ? 'CLEAN HUD · P TO RESTORE' : 'HUD RESTORED', 1900);
 }
 
+const _nearestResult = { site: null, distance: Infinity };
 function nearestSite(x, z) {
   let best = null;
-  let distance = Infinity;
-  for (const site of SITES) {
-    const candidate = Math.hypot(x - site.x, z - site.z);
-    if (candidate < distance) { best = site; distance = candidate; }
+  let bestSq = Infinity;
+  for (let i = 0; i < SITES.length; i += 1) {
+    const site = SITES[i];
+    const dx = x - site.x;
+    const dz = z - site.z;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < bestSq) { best = site; bestSq = distSq; }
   }
-  return { site: best, distance };
+  _nearestResult.site = best;
+  _nearestResult.distance = Math.sqrt(bestSq);
+  return _nearestResult;
 }
 
 const weatherSelect = $('weather-select');
@@ -709,7 +731,13 @@ function refreshMapView() {
   const climate = weatherClock.sample(elapsed, {
     weatherOverride: weatherSelect.value, timeOverride: timeSelect.value,
   });
-  $('map-meta').textContent = `${weather.toUpperCase()} · ${climate.timeLabel} · ${fieldLogs.count}/${fieldLogs.total} LOGS RECOVERED`;
+  const ahead = weatherClock.sample(elapsed + 140, {
+    weatherOverride: weatherSelect.value, timeOverride: timeSelect.value,
+  });
+  const trend = weatherSelect.value !== 'auto'
+    ? ' · LOCKED'
+    : ahead.mode !== weather ? ` → ${ahead.mode.toUpperCase()}` : ' · STEADY';
+  $('map-meta').textContent = `${weather.toUpperCase()}${trend} · ${climate.timeLabel} · ${fieldLogs.count}/${fieldLogs.total} LOGS`;
   $('map-content').innerHTML = mapSvg();
   const pinStatus = $('map-pin-status');
   const clearBtn = $('map-clear-pin');
@@ -2394,6 +2422,14 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
   if (graphicsRecovery) graphicsRecovery.hidden = true;
   showToast('DISPLAY RESTORED · RESUME WHEN READY');
 });
+window.addEventListener('pagehide', (event) => {
+  if (event.persisted) return;
+  atmosphereVisuals.dispose();
+  fieldLogs.dispose();
+  ambienceScore.dispose();
+  music.dispose();
+  sound.dispose();
+});
 
 let showcaseRecording = null;
 let lastFrame = performance.now();
@@ -2711,7 +2747,7 @@ function frame(now) {
   }
   const near = nearestSite(player.x, player.z);
   const passingCar = ambientTraffic.nearbyVehicle(camera.position.x, camera.position.z, 72);
-  sound.setListener(camera.position.x, camera.position.y, camera.position.z, player.yaw);
+  sound.setListener(camera.position.x, camera.position.y, camera.position.z, camera.rotation.y);
   sound.setVehicleEngine(Boolean(driving.active || passingCar),
     driving.active ? Math.min(1, Math.abs(driving.active.speed) / 14)
       : passingCar ? Math.min(1, Math.abs(passingCar.speed) / 10) : 0,
@@ -2804,17 +2840,15 @@ function frame(now) {
     }
   }
 
-  if (activeWaypoint && started && !anyOverlayOpen) {
-    const wpDist = Math.hypot(activeWaypoint.x - player.x, activeWaypoint.z - player.z);
-    if (wpDist < 8) {
-      showToast(`ARRIVED · ${activeWaypoint.label.toUpperCase()}`);
-      setWaypoint(null);
-    }
+  const wpDist = activeWaypoint && started && !anyOverlayOpen
+    ? Math.hypot(activeWaypoint.x - player.x, activeWaypoint.z - player.z) : Infinity;
+  if (activeWaypoint && started && !anyOverlayOpen && wpDist < 8) {
+    showToast(`ARRIVED · ${activeWaypoint.label.toUpperCase()}`);
+    setWaypoint(null);
   }
   if (activeWaypoint && started && !anyOverlayOpen && !cinematicCapture?.active) {
-    const wpDist = Math.round(Math.hypot(activeWaypoint.x - player.x, activeWaypoint.z - player.z));
     hudCache.setHidden('waypoint-hud', false);
-    hudCache.setText('waypoint-hud', `PIN · ${activeWaypoint.label.toUpperCase()} · ${wpDist} M`);
+    hudCache.setText('waypoint-hud', `PIN · ${activeWaypoint.label.toUpperCase()} · ${Math.round(wpDist)} M`);
   } else {
     hudCache.setHidden('waypoint-hud', true);
   }

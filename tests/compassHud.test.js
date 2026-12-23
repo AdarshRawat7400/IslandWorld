@@ -39,6 +39,9 @@ test('computeCompassLayout wraps around North and hides discovered field logs', 
   });
   assert.ok(layout.ticks.some((t) => t.label === 'N'));
   assert.ok(layout.ticks.some((t) => t.label === 'NW'));
+  assert.ok(layout.minorTicks.some((t) => t.deg === 15));
+  assert.ok(layout.minorTicks.some((t) => t.deg === 345));
+  assert.ok(layout.minorTicks.every((t) => t.deg % 45 !== 0));
   assert.deepEqual(layout.markers.map((m) => m.id), ['north_unread']);
   assert.equal(layout.markers[0].near, true);
 });

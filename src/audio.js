@@ -174,6 +174,7 @@ export function createAudio() {
   let nextMooringAt = 60;
   let nextFireCrackleAt = 0.8;
   let nextHeartbeatAt = 0;
+  let nextPumpAt = 1.6;
   let lastControlTime = -Infinity;
   let lastListenerAt = -Infinity;
   let lastListenerX = Infinity;
@@ -369,6 +370,16 @@ export function createAudio() {
         nextFireCrackleAt = elapsed + 0.42 + Math.random() * 0.85;
       } else {
         nextFireCrackleAt = elapsed + 1.2;
+      }
+    }
+    if (elapsed > nextPumpAt && Number.isFinite(lastListenerX) && Number.isFinite(lastListenerZ)) {
+      const pump = LANDMARK_AUDIO_SOURCES.pumpHouse;
+      const dPump = Math.hypot(lastListenerX - pump.x, lastListenerZ - pump.z);
+      if (dPump < 45) {
+        playPumpThrum(pump, clamp(1 - dPump / 45, 0.15, 1));
+        nextPumpAt = elapsed + 1.65;
+      } else {
+        nextPumpAt = elapsed + 2.5;
       }
     }
   }
@@ -819,6 +830,28 @@ export function createAudio() {
     }
   }
 
+  function playPumpThrum(position = LANDMARK_AUDIO_SOURCES.pumpHouse, intensity = 0.6) {
+    if (!context || context.state !== 'running') return;
+    const output = spatialOutput(position, 0, 8, 46);
+    const strength = clamp(intensity, 0.1, 1);
+    const now = context.currentTime;
+    const osc = context.createOscillator();
+    const filter = context.createBiquadFilter();
+    const env = context.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(48, now);
+    osc.frequency.linearRampToValueAtTime(44, now + 0.72);
+    filter.type = 'lowpass';
+    filter.frequency.value = 140;
+    filter.Q.value = 2.0;
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(0.022 * strength, now + 0.12);
+    env.gain.exponentialRampToValueAtTime(0.0001, now + 0.78);
+    osc.connect(filter).connect(env).connect(output);
+    osc.start(now);
+    osc.stop(now + 0.82);
+  }
+
   function setVolume(value) {
     volume = level(value, volume);
     if (context && context.state !== 'closed') {
@@ -873,6 +906,6 @@ export function createAudio() {
   return { start, update, setListener, playInteraction, playRadio, playFootstep,
     playCreak, playFallStart, playFallImpact, playBirdCall, playThunder,
     playFoghorn, playBuoyBell, playRadioDrift, playMooringCreak, playPageTurn,
-    playFireCrackle, playHeartbeat,
+    playFireCrackle, playHeartbeat, playPumpThrum,
     setVehicleEngine, setVolume, setSeaVolume, setMuted, dispose };
 }

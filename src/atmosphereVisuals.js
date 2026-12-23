@@ -336,7 +336,34 @@ export function createAtmosphereVisuals(scene, groundHeight, { waterHeight = () 
     const dip = Math.sin(elapsed * 0.43) > 0.92 && Math.sin(elapsed * 19.7) > 0.35 ? 0.32 : 1;
     const stormJitter = /storm/i.test(String(weather)) ? (0.82 + Math.sin(elapsed * 29) * 0.12) : 1;
     annexLight.intensity = darkFactor * (0.95 + tension * 0.5) * dip * stormJitter;
+
+    // Mysterious offshore pale deck lamp (LOG 05 lore) beyond West Headland:
+    // appears only at dusk/night and vanishes whenever the lighthouse beam sweeps west.
+    const ghostAlpha = computeGhostLightOpacity({ elapsed, night, twilight });
+    ghostGroup.visible = ghostAlpha > 0.01;
+    if (ghostGroup.visible) {
+      ghostGroup.position.y = ghostBaseY + Math.sin(elapsed * 0.95 + 0.6) * 0.32;
+      ghostCore.material.opacity = ghostAlpha;
+      ghostHalo.material.opacity = ghostAlpha * 0.34;
+    }
   }
+
+  // Offshore ghost lamp referenced in LOG 05 (West Headland Lighthouse).
+  const ghostBaseY = waterHeight(-385, -165) + 2.4;
+  const ghostCore = new THREE.Mesh(
+    new THREE.SphereGeometry(0.45, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xe6f2e8, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  const ghostHalo = new THREE.Mesh(
+    new THREE.SphereGeometry(2.6, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xbfe2df, transparent: true, opacity: 0, depthWrite: false }),
+  );
+  const ghostGroup = new THREE.Group();
+  ghostGroup.name = 'OffshoreGhostLamp';
+  ghostGroup.position.set(-385, ghostBaseY, -165);
+  ghostGroup.visible = false;
+  ghostGroup.add(ghostCore, ghostHalo);
+  group.add(ghostGroup);
 
   function dispose() {
     scene.remove(group);
@@ -353,7 +380,24 @@ export function createAtmosphereVisuals(scene, groundHeight, { waterHeight = () 
     skiffLanternMesh.material.dispose();
     skiffHalo.geometry.dispose();
     skiffHalo.material.dispose();
+    ghostCore.geometry.dispose();
+    ghostCore.material.dispose();
+    ghostHalo.geometry.dispose();
+    ghostHalo.material.dispose();
   }
 
   return { update, dispose };
+}
+
+/**
+ * Pure opacity helper for the LOG 05 offshore ghost light.
+ * Visible only after dusk and disappears briefly as the 10.5 s lighthouse beam passes.
+ */
+export function computeGhostLightOpacity({ elapsed = 0, night = 0, twilight = 0 } = {}) {
+  const dark = clamp(night + twilight * 0.65);
+  if (dark < 0.25) return 0;
+  const sweep = Math.sin((elapsed + 1.3) * ((Math.PI * 2) / 10.5));
+  if (sweep > 0.72) return 0;
+  const flicker = 0.78 + 0.22 * Math.sin(elapsed * 2.3);
+  return clamp((dark - 0.25) * 1.15 * flicker, 0, 0.88);
 }

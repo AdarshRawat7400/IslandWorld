@@ -53,6 +53,14 @@ export function computeCompassLayout({
       });
     }
   }
+  const minorTicks = [];
+  for (let deg = 0; deg < 360; deg += 15) {
+    if (deg % 45 === 0) continue;
+    const delta = wrapDeltaDeg(deg, heading);
+    if (Math.abs(delta) <= FIELD_HALF_DEG) {
+      minorTicks.push({ deg, offsetPct: 50 + (delta / FIELD_HALF_DEG) * 48 });
+    }
+  }
   const markers = [];
   for (const log of logs) {
     if (discovered?.has?.(log.id)) continue;
@@ -86,6 +94,7 @@ export function computeCompassLayout({
     roundedHeading: Math.round(heading) % 360,
     cardinal: cardinalLabelForHeading(heading),
     ticks,
+    minorTicks,
     markers,
     pin,
   };
@@ -110,6 +119,9 @@ export function createCompassHud(container) {
     if (key === lastKey) return;
     lastKey = key;
 
+    const minorHtml = layout.minorTicks.map((tick) =>
+      `<span class="compass-tick-minor" style="left:${tick.offsetPct.toFixed(1)}%" aria-hidden="true"></span>`,
+    ).join('');
     const tickHtml = layout.ticks.map((tick) =>
       `<span class="compass-tick${tick.major ? ' major' : ''}" style="left:${tick.offsetPct.toFixed(1)}%">${tick.label}</span>`,
     ).join('');
@@ -119,7 +131,7 @@ export function createCompassHud(container) {
     const pinHtml = layout.pin
       ? `<span class="compass-pin-pip${layout.pin.clamped ? ' clamped' : ''}" style="left:${layout.pin.offsetPct.toFixed(1)}%" title="${layout.pin.label} (${layout.pin.distance} m)">▼</span>`
       : '';
-    track.innerHTML = `<span class="compass-center" aria-hidden="true"></span>${tickHtml}${markerHtml}${pinHtml}`;
+    track.innerHTML = `<span class="compass-center" aria-hidden="true"></span>${minorHtml}${tickHtml}${markerHtml}${pinHtml}`;
     const pinSummary = layout.pin ? ` · ${layout.pin.label.toUpperCase()} ${layout.pin.distance}M` : '';
     readout.textContent = `${String(layout.roundedHeading).padStart(3, '0')}° ${layout.cardinal}${pinSummary}`;
   }

@@ -20,7 +20,8 @@ body.cinematic-capture #map-panel { display: none !important; }
 #lighthouse-glare { position: fixed; inset: 0; z-index: 4; pointer-events: none; opacity: 0; mix-blend-mode: screen; --flare-x: 50%; --flare-y: 50%; background: radial-gradient(circle 180px at var(--flare-x) var(--flare-y), #fff8dbea 0, #ffe2a072 10%, #ffc87025 36%, transparent 100%); }
 #lighthouse-glare::after { content: ''; position: absolute; left: var(--flare-x); top: var(--flare-y); width: min(45vw, 620px); height: 3px; transform: translate(-50%, -50%); background: linear-gradient(90deg, transparent, #fff2ca6b 42%, #fffdf0eb 50%, #fff2ca6b 58%, transparent); filter: blur(2px); }
 .eyebrow { color: #d6bc8d; font-size: .68rem; font-weight: 600; letter-spacing: .32em; text-transform: uppercase; }
-#loading { background: radial-gradient(ellipse at 75% 30%, #3c5857 0, #152c34 38%, #07131a 76%); }
+#loading { background: radial-gradient(ellipse at 75% 30%, #3c5857 0, #152c34 38%, #07131a 76%); opacity: 1; transition: opacity 420ms ease; }
+#loading.is-fading { opacity: 0; pointer-events: none; }
 #loading h1 { font: 400 clamp(2rem, 5vw, 3rem) 'Libre Baskerville', Georgia, serif; }
 #loading p { color: #b7c6c5; }
 #loading progress { width: min(340px, 75vw); height: 6px; accent-color: #d8b87f; }
@@ -340,6 +341,14 @@ body.touch-ui #waypoint-hud { top: calc(54px + env(safe-area-inset-top, 0px)); l
   color: #f0e4c8;
   font-size: .68rem;
 }
+.compass-tick-minor {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  height: 4px;
+  background: #d6c39747;
+  transform: translateX(-50%);
+}
 .compass-log-pip {
   position: absolute;
   bottom: 1px;
@@ -620,5 +629,17 @@ body.touch-ui .compass-readout { display: none; }
   text-transform: uppercase;
 }
 .log-foot span:first-child { color: #dfc38e; }
+
+@media (prefers-reduced-motion: reduce) {
+  #loading,
+  #loading.is-fading,
+  #film-grain,
+  #rain-lens,
+  #place-banner,
+  #dialogue-bar {
+    transition: none !important;
+    animation: none !important;
+  }
+}
 
 

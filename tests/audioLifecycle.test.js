@@ -207,6 +207,12 @@ test('audio uses 3D PannerNode coordinates and updates listener orientation when
     sound.playFireCrackle(LANDMARK_AUDIO_SOURCES.lodgeStove, 0.8);
     assert.equal(panners.length, 2);
     assert.equal(panners[1].positionX.value, LANDMARK_AUDIO_SOURCES.lodgeStove.x);
+    const beforePump = context.oscillatorCount;
+    sound.playPumpThrum(LANDMARK_AUDIO_SOURCES.pumpHouse, 0.7);
+    assert.equal(panners.length, 3);
+    assert.equal(panners[2].positionX.value, LANDMARK_AUDIO_SOURCES.pumpHouse.x);
+    assert.equal(panners[2].positionZ.value, LANDMARK_AUDIO_SOURCES.pumpHouse.z);
+    assert.equal(context.oscillatorCount, beforePump + 1, 'pump thrum should create one low sawtooth oscillator');
     const beforeHeart = context.oscillatorCount;
     sound.playHeartbeat(0.75);
     assert.equal(context.oscillatorCount, beforeHeart + 2, 'heartbeat plays double lub-dub oscillators');
