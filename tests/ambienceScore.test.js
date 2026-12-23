@@ -70,6 +70,11 @@ test('tension rises from calm lodge day to stormy night at detention annex', () 
   assert.ok(dread.filterHz > calm.filterHz);
   assert.ok(dread.tensionRatio > calm.tensionRatio);
   assert.ok(dread.swellInterval < calm.swellInterval);
+
+  const earlyMystery = computeNoirTension({ weather: 'mist', location: 'archive', night: 0.4, logProgress: 0 });
+  const lateMystery = computeNoirTension({ weather: 'mist', location: 'archive', night: 0.4, logProgress: 1 });
+  assert.ok(lateMystery.tension > earlyMystery.tension + 0.08);
+  assert.ok(lateMystery.filterHz > earlyMystery.filterHz);
 });
 
 test('dialogue ducking and indoor shelter soften the underscore, and off modes zero gains', () => {

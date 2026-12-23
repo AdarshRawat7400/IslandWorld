@@ -69,6 +69,7 @@ export function computeNoirTension({
   dialogue = false,
   elapsed = 0,
   mode = 'noir',
+  logProgress = 0,
 } = {}) {
   const active = mode === 'noir';
   const storm = readStormStrength(weather);
@@ -78,8 +79,9 @@ export function computeNoirTension({
     + (Number.isFinite(Number(twilight)) ? Number(twilight) : 0) * 0.55,
   );
   const overcast = clamp(Number.isFinite(Number(cloudCover)) ? Number(cloudCover) : 0.5);
+  const mystery = clamp(Number.isFinite(Number(logProgress)) ? Number(logProgress) : 0);
 
-  const tension = clamp(site * 0.46 + storm * 0.28 + dark * 0.22 + overcast * 0.12);
+  const tension = clamp(site * 0.44 + storm * 0.27 + dark * 0.21 + overcast * 0.11 + mystery * 0.10);
   const shelterScale = indoors ? 0.76 : 1;
   const duckScale = dialogue ? 0.32 : 1;
   const breathe = 0.84 + 0.16 * Math.sin(elapsed * 0.14);

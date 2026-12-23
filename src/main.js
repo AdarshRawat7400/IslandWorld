@@ -795,6 +795,11 @@ updateJournalBadge();
 
 function renderJournal() {
   $('journal-heading').textContent = `Recovered Logs (${fieldLogs.count}/${fieldLogs.total})`;
+  const fillEl = $('journal-progress-fill');
+  if (fillEl) {
+    const pct = fieldLogs.total > 0 ? Math.round((fieldLogs.count / fieldLogs.total) * 100) : 0;
+    fillEl.style.width = `${pct}%`;
+  }
   $('journal-complete-banner').hidden = !fieldLogs.isComplete;
   const listEl = $('journal-list');
   const readerEl = $('journal-reader');
@@ -815,17 +820,35 @@ function renderJournal() {
   }
   const active = fieldLogs.logs.find((item) => item.id === selectedJournalLogId) || fieldLogs.logs[0];
   if (!active) return;
+  const distM = Math.round(Math.hypot(active.x - player.x, active.z - player.z));
+  const pinLabel = active.siteName;
+  const isPinned = activeWaypoint && activeWaypoint.label === pinLabel;
+  const pinRow = `<div class="journal-pin-row"><span>${distM} M FROM POSITION</span>`
+    + `<button id="journal-pin-btn" class="ost-btn journal-pin-btn${isPinned ? ' active' : ''}" type="button">`
+    + `${isPinned ? 'CLEAR WAYPOINT' : 'PIN ON COMPASS'}</button></div>`;
   if (fieldLogs.has(active.id)) {
     readerEl.innerHTML = `<div class="eyebrow">${active.code} · ${active.siteName.toUpperCase()}</div>`
       + `<h3>${active.title}</h3>`
       + `<div class="log-meta"><span>${active.date}</span><span>${active.author}</span></div>`
       + `<p class="log-excerpt">${active.excerpt}</p>`
-      + `<div class="log-body">${active.body.map((p) => `<p>${p}</p>`).join('')}</div>`;
+      + `<div class="log-body">${active.body.map((p) => `<p>${p}</p>`).join('')}</div>`
+      + pinRow;
   } else {
     readerEl.innerHTML = `<div class="eyebrow">${active.code} · NOT YET RECOVERED</div>`
       + `<h3>${active.siteName}</h3>`
-      + `<p class="log-excerpt">Explore near ${active.siteName} to recover this station dossier. Follow the glowing amber pip on the horizon compass or pin it from the Survey Chart (M).</p>`;
+      + `<p class="log-excerpt">Explore near ${active.siteName} to recover this station dossier. Follow the glowing amber pip on the horizon compass or pin it below.</p>`
+      + pinRow;
   }
+  $('journal-pin-btn')?.addEventListener('click', () => {
+    if (isPinned) {
+      setWaypoint(null);
+      showToast('WAYPOINT CLEARED');
+    } else {
+      setWaypoint({ label: pinLabel, x: active.x, z: active.z });
+      showToast(`PINNED · ${pinLabel.toUpperCase()}`);
+    }
+    renderJournal();
+  });
 }
 
 function openJournal() {
@@ -2767,6 +2790,7 @@ function frame(now) {
     cloudCover: climate.cloudCover,
     indoors: sheltered,
     dialogue: anyOverlayOpen,
+    logProgress: fieldLogs.total > 0 ? fieldLogs.count / fieldLogs.total : 0,
   });
   lastAmbienceTension = scorePlan.tension;
   const moodState = atmosphereMood.update(dt, {
