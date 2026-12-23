@@ -885,10 +885,15 @@ function openFieldLog(log) {
   const isNew = fieldLogs.markRead(log.id);
   selectedJournalLogId = log.id;
   updateJournalBadge();
+  if (activeWaypoint && activeWaypoint.label === log.siteName) {
+    setWaypoint(null);
+  }
   if (isNew && fieldLogs.isComplete) {
     ambienceScore.triggerPianoMotif(0.45);
     ambienceScore.triggerSwell(0.55);
     showToast('ALL 9 / 9 STATION LOGS RECOVERED', 5200);
+  } else if (isNew) {
+    ambienceScore.triggerPianoMotif(0.28);
   }
   sound.playPageTurn();
   releaseCombatInput();
