@@ -23,6 +23,27 @@ import { PRISON_LAYOUT } from '../src/setDressing.js';
 import { ancillaryFootprints } from '../src/buildingDetails.js';
 import { islandTerrainHeightAt } from '../src/world.js';
 import { LANDMARK_AUDIO_SOURCES } from '../src/audio.js';
+import { boxWithWorldUvs, createTexturedGableRoof } from '../src/villageTextures.js';
+
+test('boxWithWorldUvs scales wall and roof UVs proportionally to world metres', () => {
+  const geo = boxWithWorldUvs(8, 4, 2, 2);
+  const uv = geo.attributes.uv;
+  let maxU = 0;
+  let maxV = 0;
+  for (let i = 0; i < uv.count; i += 1) {
+    maxU = Math.max(maxU, uv.getX(i));
+    maxV = Math.max(maxV, uv.getY(i));
+  }
+  assert.equal(maxU, 4);
+  assert.equal(maxV, 2);
+  geo.dispose();
+
+  const mat = new THREE.MeshStandardMaterial();
+  const roof = createTexturedGableRoof(6, 8, 2.2, mat, mat);
+  assert.ok(roof.children.length >= 6, 'gable roof includes two sloped planes, gable body, bargeboards, and ridge');
+  roof.traverse((n) => n.geometry?.dispose?.());
+  mat.dispose();
+});
 
 test('Greywake Village site sits on flat dry meadow clear of roads, lake, prison, sites, logs, and NPCs', () => {
   assert.ok(SITES.some((s) => s.id === 'village'));

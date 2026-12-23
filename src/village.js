@@ -1,6 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
+import {
+  boxWithWorldUvs,
+  createTexturedGableRoof,
+  createVillageMaterials,
+} from './villageTextures.js';
 
 // Greywake Village: a small, weathered coastal hamlet nestled on the gentle
 // highland meadow overlooking the inland tarn (x: 10, z: -130), 140 m clear of
@@ -29,13 +34,15 @@ export const VILLAGE_COTTAGES = Object.freeze([
   Object.freeze({
     id: 'maren_house',
     name: 'Herb Cottage',
+    style: 'clapboard',
     ...pt(11, 18),
     width: 7.6, depth: 5.8,
     height: 3.4, roofPeak: 2.15,
     front: 'south',
-    wallColor: 0x9b8e78,
+    wallColor: 0xb8a789,
     trimColor: 0x3b352f,
-    roofColor: 0x374147,
+    shutterColor: 0x3b5743,
+    roofColor: 0x36424a,
     doorX: 11 + OX, doorZ: 21.8 + OZ,
     porch: Object.freeze({ ...pt(11, 22.1), halfWidth: 3.3, halfDepth: 1.2 }),
     chimney: Object.freeze(pt(8.4, 17.5)),
@@ -44,13 +51,15 @@ export const VILLAGE_COTTAGES = Object.freeze([
   Object.freeze({
     id: 'tomas_house',
     name: 'Joiner’s House',
+    style: 'clapboard',
     ...pt(29, 18),
     width: 7.6, depth: 5.8,
     height: 3.5, roofPeak: 2.2,
     front: 'south',
-    wallColor: 0x62737c,
-    trimColor: 0x2f3335,
-    roofColor: 0x2f383d,
+    wallColor: 0x657e8a,
+    trimColor: 0x2d3234,
+    shutterColor: 0x3a342f,
+    roofColor: 0x2b343a,
     doorX: 29 + OX, doorZ: 21.8 + OZ,
     porch: Object.freeze({ ...pt(29, 22.1), halfWidth: 3.3, halfDepth: 1.2 }),
     chimney: Object.freeze(pt(31.6, 17.5)),
@@ -59,13 +68,15 @@ export const VILLAGE_COTTAGES = Object.freeze([
   Object.freeze({
     id: 'nora_house',
     name: 'Bakery Hearth',
+    style: 'stone',
     ...pt(2, 35),
     width: 5.8, depth: 7.6,
     height: 3.4, roofPeak: 2.25,
     front: 'east',
-    wallColor: 0x8d8272,
+    wallColor: 0x9b8f7e,
     trimColor: 0x3c2f27,
-    roofColor: 0x3b3634,
+    shutterColor: 0x6b312a,
+    roofColor: 0x423834,
     doorX: 5.8 + OX, doorZ: 35 + OZ,
     porch: Object.freeze({ ...pt(6.1, 35), halfWidth: 1.2, halfDepth: 3.3 }),
     chimney: Object.freeze(pt(1.5, 32.4)),
@@ -74,13 +85,15 @@ export const VILLAGE_COTTAGES = Object.freeze([
   Object.freeze({
     id: 'hakon_house',
     name: 'Netmaker’s Loft',
+    style: 'clapboard',
     ...pt(38, 35),
     width: 5.8, depth: 7.6,
     height: 3.35, roofPeak: 2.15,
     front: 'west',
-    wallColor: 0x737d80,
+    wallColor: 0x828e91,
     trimColor: 0x2c3437,
-    roofColor: 0x2d373d,
+    shutterColor: 0x283947,
+    roofColor: 0x2c3a44,
     doorX: 34.2 + OX, doorZ: 35 + OZ,
     porch: Object.freeze({ ...pt(33.9, 35), halfWidth: 1.2, halfDepth: 3.3 }),
     chimney: Object.freeze(pt(38.5, 37.6)),
@@ -89,13 +102,15 @@ export const VILLAGE_COTTAGES = Object.freeze([
   Object.freeze({
     id: 'soren_house',
     name: 'Watchhouse',
+    style: 'stone',
     ...pt(20, 52),
     width: 8.2, depth: 5.8,
     height: 3.65, roofPeak: 2.35,
     front: 'north',
-    wallColor: 0x76736d,
+    wallColor: 0x7c7d78,
     trimColor: 0x2d3032,
-    roofColor: 0x30373c,
+    shutterColor: 0x2b4236,
+    roofColor: 0x293238,
     doorX: 20 + OX, doorZ: 48.2 + OZ,
     porch: Object.freeze({ ...pt(20, 47.9), halfWidth: 3.6, halfDepth: 1.2 }),
     chimney: Object.freeze(pt(22.8, 52.5)),
@@ -434,29 +449,6 @@ function addBox(parent, geo, mat, x, y, z, sx, sy, sz, castShadow = true) {
   return mesh;
 }
 
-function createGableRoof(width, depth, peak, roofMat, trimMat) {
-  const group = new THREE.Group();
-  const halfW = width * 0.5 + 0.35;
-  const halfD = depth * 0.5 + 0.35;
-  const shape = new THREE.Shape();
-  shape.moveTo(-halfW, 0);
-  shape.lineTo(0, peak);
-  shape.lineTo(halfW, 0);
-  shape.closePath();
-  const extrude = new THREE.ExtrudeGeometry(shape, { depth: halfD * 2, bevelEnabled: false });
-  extrude.translate(0, 0, -halfD);
-  const roofMesh = new THREE.Mesh(extrude, roofMat);
-  roofMesh.castShadow = true;
-  roofMesh.receiveShadow = true;
-  group.add(roofMesh);
-
-  // Ridge beam capping the slate peak.
-  const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, halfD * 2 + 0.16), trimMat);
-  ridge.position.set(0, peak + 0.04, 0);
-  group.add(ridge);
-  return group;
-}
-
 export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   const group = new THREE.Group();
   group.name = 'Greywake Village coastal hamlet';
@@ -466,32 +458,40 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   const ownedMats = [];
   const trackGeo = (geo) => { ownedGeos.push(geo); return geo; };
   const trackMat = (mat) => { ownedMats.push(mat); return mat; };
+  const mats = createVillageMaterials();
+  const addTexturedBox = (parent, mat, x, y, z, sx, sy, sz, tileMeters = 2.0, castShadow = true) => {
+    const geo = trackGeo(boxWithWorldUvs(sx, sy, sz, tileMeters));
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
 
   const unitBox = trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const unitCyl = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 10));
+  const unitCyl = trackGeo(new THREE.CylinderGeometry(1, 1, 1, 12));
   const smokeGeo = trackGeo(new THREE.SphereGeometry(0.32, 7, 6));
 
-  const stoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5d625e, roughness: 0.94, metalness: 0.04 }));
-  const darkStoneMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x454a48, roughness: 0.96, metalness: 0.05 }));
-  const cobbleMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x565a55, roughness: 0.95, metalness: 0.02 }));
-  const woodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x5c4734, roughness: 0.88, metalness: 0.03 }));
-  const darkWoodMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x3b2f24, roughness: 0.9, metalness: 0.05 }));
+  const { cobbleMat, stoneMat, darkStoneMat, woodMat, darkWoodMat, doorMat, awningMat } = mats;
   const ironMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x262d30, roughness: 0.52, metalness: 0.72 }));
-  const clothMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x7c5a44, roughness: 0.92, side: THREE.DoubleSide }));
   const herbMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x486041, roughness: 0.95 }));
   const ropeMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x8f8368, roughness: 0.92 }));
+  const parchmentMat = trackMat(new THREE.MeshStandardMaterial({ color: 0xd8ccb2, roughness: 0.95 }));
+  const flueMat = trackMat(new THREE.MeshStandardMaterial({ color: 0x6e4736, roughness: 0.88 }));
   const coalMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0x3a2016, emissive: 0xff5a18, emissiveIntensity: 1.4, roughness: 0.9,
+    color: 0x351c12, emissive: 0xff5a18, emissiveIntensity: 1.5, roughness: 0.9,
   }));
   const flameMat = trackMat(new THREE.MeshBasicMaterial({
     color: 0xffab4a, transparent: true, opacity: 0.82, depthWrite: false,
   }));
   const lanternGlassMat = trackMat(new THREE.MeshStandardMaterial({
-    color: 0xffe4b0, emissive: 0xffb85c, emissiveIntensity: 0.65, roughness: 0.25,
+    color: 0xffe4b0, emissive: 0xffb85c, emissiveIntensity: 0.7, roughness: 0.25,
   }));
   const windowMats = [];
   const smokeEntries = [];
   const lanternNodes = [];
+  const flameSprites = [];
   const shelters = [];
   const wallBoxes = [];
   const circleColliders = [];
@@ -505,12 +505,22 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   }
   plazaTopY += 0.08;
 
-  // 1. Raised dry-stone village terrace square and stepping flagstones toward each porch.
-  const plaza = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(8.9, 9.6, 1.8, 28)), cobbleMat);
+  // 1. Raised cobblestone village terrace square with planar top UVs and dark stone curb.
+  const plazaGeo = trackGeo(new THREE.CylinderGeometry(8.9, 9.6, 1.8, 32));
+  const pPos = plazaGeo.attributes.position;
+  const pNorm = plazaGeo.attributes.normal;
+  const pUv = plazaGeo.attributes.uv;
+  for (let i = 0; i < pPos.count; i += 1) {
+    if (pNorm.getY(i) > 0.5) {
+      pUv.setXY(i, (pPos.getX(i) + 9.0) / 18.0, (pPos.getZ(i) + 9.0) / 18.0);
+    }
+  }
+  pUv.needsUpdate = true;
+  const plaza = new THREE.Mesh(plazaGeo, cobbleMat);
   plaza.position.set(VILLAGE_CENTER.x, plazaTopY - 0.9, VILLAGE_CENTER.z);
   plaza.receiveShadow = true;
   group.add(plaza);
-  const plazaCurb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(9.18, 9.65, 1.72, 28)), darkStoneMat);
+  const plazaCurb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(9.2, 9.68, 1.72, 32)), darkStoneMat);
   plazaCurb.position.set(VILLAGE_CENTER.x, plazaTopY - 0.92, VILLAGE_CENTER.z);
   plazaCurb.receiveShadow = true;
   group.add(plazaCurb);
@@ -522,8 +532,9 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
       const sx = VILLAGE_CENTER.x + (cottage.doorX - VILLAGE_CENTER.x) * t;
       const sz = VILLAGE_CENTER.z + (cottage.doorZ - VILLAGE_CENTER.z) * t;
       const distC = Math.hypot(sx - VILLAGE_CENTER.x, sz - VILLAGE_CENTER.z);
-      const sy = distC < 8.8 ? plazaTopY - 0.02 : groundHeight(sx, sz) + 0.04;
-      const slab = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 0.24, 7)), darkStoneMat);
+      if (distC < 9.1) continue;
+      const sy = groundHeight(sx, sz) + 0.05;
+      const slab = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 0.24, 7)), stoneMat);
       slab.position.set(sx, sy - 0.06, sz);
       slab.rotation.y = (sx + sz) * 0.37;
       slab.receiveShadow = true;
@@ -531,17 +542,45 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     }
   }
 
-  // 2. Central village hearth / brazier ring seated flush on the terrace.
+  // 2. Central masonry hearth brazier with charred logs, iron rim, and layered flame sprites.
   const hearthGroup = new THREE.Group();
   hearthGroup.name = 'Village hearth brazier';
   hearthGroup.position.set(VILLAGE_HEARTH.x, plazaTopY, VILLAGE_HEARTH.z);
   addBox(hearthGroup, unitCyl, darkStoneMat, 0, 0.28, 0, 1.32, 0.76, 1.32);
-  addBox(hearthGroup, unitCyl, coalMat, 0, 0.62, 0, 0.92, 0.22, 0.92, false);
-  const flameCone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.46, 1.15, 7)), flameMat);
-  flameCone.position.set(0, 1.1, 0);
+  addBox(hearthGroup, unitCyl, ironMat, 0, 0.67, 0, 1.06, 0.08, 1.06);
+  addBox(hearthGroup, unitCyl, coalMat, 0, 0.62, 0, 0.9, 0.2, 0.9, false);
+  // Crossed charred firewood logs resting on the glowing coals.
+  for (const ang of [0.25, 1.3, 2.35]) {
+    const log = addBox(hearthGroup, unitCyl, darkWoodMat, 0, 0.74, 0, 0.1, 0.85, 0.1);
+    log.rotation.z = Math.PI / 2 - 0.22;
+    log.rotation.y = ang;
+  }
+  const flameCone = new THREE.Group();
+  flameCone.position.set(0, 0.86, 0);
+  if (mats.flameTex) {
+    for (let f = 0; f < 3; f += 1) {
+      const fMat = trackMat(new THREE.SpriteMaterial({
+        map: mats.flameTex,
+        color: f === 0 ? 0xfff0c0 : f === 1 ? 0xff9a36 : 0xf26422,
+        transparent: true,
+        opacity: f === 0 ? 0.95 : 0.76,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }));
+      const sprite = new THREE.Sprite(fMat);
+      sprite.position.set((f - 1) * 0.16, 0.34 + f * 0.08, (f === 1 ? 0.1 : -0.06));
+      sprite.scale.set(0.85 - f * 0.14, 1.35 - f * 0.16, 1);
+      flameCone.add(sprite);
+      flameSprites.push({ sprite, baseX: sprite.position.x, baseY: sprite.position.y, phase: f * 1.9 });
+    }
+  } else {
+    const fallbackFlame = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.42, 1.0, 7)), flameMat);
+    fallbackFlame.position.set(0, 0.36, 0);
+    flameCone.add(fallbackFlame);
+  }
   hearthGroup.add(flameCone);
-  const hearthLight = new THREE.PointLight(0xffaa52, 2.2, 22, 1.4);
-  hearthLight.position.set(0, 1.9, 0);
+  const hearthLight = new THREE.PointLight(0xffaa52, 2.4, 24, 1.35);
+  hearthLight.position.set(0, 1.95, 0);
   hearthGroup.add(hearthLight);
   group.add(hearthGroup);
   circleColliders.push({ x: VILLAGE_HEARTH.x, z: VILLAGE_HEARTH.z, radius: VILLAGE_HEARTH.radius });
@@ -550,19 +589,23 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     Math.hypot(x - VILLAGE_CENTER.x, z - VILLAGE_CENTER.z) <= 9.35 ? plazaTopY : groundHeight(x, z)
   );
 
-  // 3. Four wrought-iron village square lantern posts.
+  // 3. Four wrought-iron village square lantern posts with rain hoods and swaying cages.
   for (const post of VILLAGE_LANTERNS) {
     const py = surfaceY(post.x, post.z);
     const lanternGroup = new THREE.Group();
     lanternGroup.position.set(post.x, py, post.z);
-    addBox(lanternGroup, unitCyl, ironMat, 0, 1.65, 0, 0.075, 3.6, 0.075);
-    addBox(lanternGroup, unitBox, ironMat, 0, 0.14, 0, 0.36, 0.44, 0.36);
-    addBox(lanternGroup, unitBox, ironMat, 0, 3.38, 0.26, 0.06, 0.06, 0.56);
+    addBox(lanternGroup, unitCyl, ironMat, 0, 1.68, 0, 0.07, 3.6, 0.07);
+    addBox(lanternGroup, unitBox, ironMat, 0, 0.18, 0, 0.36, 0.44, 0.36);
+    addBox(lanternGroup, unitBox, darkStoneMat, 0, 0.04, 0, 0.52, 0.12, 0.52);
+    addBox(lanternGroup, unitBox, ironMat, 0, 3.4, 0.28, 0.055, 0.055, 0.62);
+    const brace = addBox(lanternGroup, unitBox, ironMat, 0, 3.24, 0.14, 0.04, 0.04, 0.38);
+    brace.rotation.x = 0.72;
     const lampPivot = new THREE.Group();
-    lampPivot.position.set(0, 3.36, 0.48);
-    addBox(lampPivot, unitBox, lanternGlassMat, 0, -0.18, 0, 0.24, 0.3, 0.24, false);
-    addBox(lampPivot, unitBox, ironMat, 0, -0.01, 0, 0.32, 0.05, 0.32, false);
-    const light = new THREE.PointLight(0xffc97a, 0.9, 16, 1.5);
+    lampPivot.position.set(0, 3.38, 0.52);
+    addBox(lampPivot, unitBox, lanternGlassMat, 0, -0.2, 0, 0.22, 0.28, 0.22, false);
+    addBox(lampPivot, unitBox, ironMat, 0, -0.02, 0, 0.34, 0.06, 0.34, false);
+    addBox(lampPivot, unitBox, ironMat, 0, -0.35, 0, 0.26, 0.04, 0.26, false);
+    const light = new THREE.PointLight(0xffc97a, 1.0, 18, 1.45);
     light.position.set(0, -0.22, 0);
     lampPivot.add(light);
     lanternGroup.add(lampPivot);
@@ -571,53 +614,73 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     circleColliders.push({ x: post.x, z: post.z, radius: 0.28 });
   }
 
-  // 4. Five weathered coastal cottages with stone plinths, covered porches, glowing windows, chimneys & smoke.
-  for (const spec of VILLAGE_COTTAGES) {
+  // 4. Five textured coastal cottages with clapboard/stone walls, slate roofs, shutters, railings, flue pots, and smoke sprites.
+  for (let ci = 0; ci < VILLAGE_COTTAGES.length; ci += 1) {
+    const spec = VILLAGE_COTTAGES[ci];
     const cy = groundHeight(spec.x, spec.z);
     const cottageGroup = new THREE.Group();
     cottageGroup.name = spec.name;
     cottageGroup.position.set(spec.x, cy, spec.z);
 
-    const wallMat = trackMat(new THREE.MeshStandardMaterial({ color: spec.wallColor, roughness: 0.91 }));
-    const trimMat = trackMat(new THREE.MeshStandardMaterial({ color: spec.trimColor, roughness: 0.88 }));
-    const roofMat = trackMat(new THREE.MeshStandardMaterial({ color: spec.roofColor, roughness: 0.86, metalness: 0.08 }));
-    const winMat = trackMat(new THREE.MeshStandardMaterial({
-      color: 0x3b484d, emissive: 0xffbe6d, emissiveIntensity: 0.15, roughness: 0.24, metalness: 0.1,
-    }));
+    const { wallMat, trimMat, shutterMat, roofMat, winMat } = mats.makeCottageMaterials(spec, ci);
     windowMats.push({ mat: winMat, alwaysWarm: spec.alwaysSmoke, seed: spec.x * 0.17 + spec.z * 0.13 });
 
-    // Stone plinth extends 2.4 m underground so no corner floats on meadow slope.
-    addBox(cottageGroup, unitBox, stoneMat, 0, -0.95, 0, spec.width + 0.3, 2.5, spec.depth + 0.3);
-    // Main walls.
-    addBox(cottageGroup, unitBox, wallMat, 0, spec.height * 0.5 + 0.22, 0, spec.width, spec.height, spec.depth);
-    // Roof aligned along longer horizontal axis.
+    // Stone masonry plinth extending 2.4 m underground so no corner floats on slope.
+    addTexturedBox(cottageGroup, stoneMat, 0, -0.92, 0, spec.width + 0.38, 2.55, spec.depth + 0.38, 2.2);
+    // Main walls with proportional clapboard or coursed granite masonry.
+    addTexturedBox(cottageGroup, wallMat, 0, spec.height * 0.5 + 0.25, 0, spec.width, spec.height, spec.depth, 2.1);
+
+    // Corner timber pilasters / stone quoins framing the house corners.
+    const hw = spec.width * 0.5;
+    const hd = spec.depth * 0.5;
+    for (const sx of [-1, 1]) {
+      for (const sz of [-1, 1]) {
+        addTexturedBox(cottageGroup, trimMat, sx * (hw + 0.02), spec.height * 0.5 + 0.25, sz * (hd + 0.02), 0.24, spec.height + 0.04, 0.24, 1.5);
+      }
+    }
+
+    // Thick slate-shingle pitched roof with bargeboards, ridge beam, and real gable walls.
     const ridgeAlongZ = spec.depth >= spec.width;
-    const roof = createGableRoof(
+    const roof = createTexturedGableRoof(
       ridgeAlongZ ? spec.width : spec.depth,
       ridgeAlongZ ? spec.depth : spec.width,
       spec.roofPeak,
       roofMat,
       trimMat,
     );
-    roof.position.y = spec.height + 0.18;
+    roof.position.y = spec.height + 0.22;
     if (!ridgeAlongZ) roof.rotation.y = Math.PI / 2;
     roof.traverse((node) => {
       if (node.isMesh && node.geometry) ownedGeos.push(node.geometry);
     });
     cottageGroup.add(roof);
 
-    // Chimney + smoke puffs.
+    // Masonry chimney stack with cap and twin clay flue pots.
     const chimX = spec.chimney.x - spec.x;
     const chimZ = spec.chimney.z - spec.z;
-    const chimTopY = spec.height + spec.roofPeak + 0.55;
-    addBox(cottageGroup, unitBox, darkStoneMat, chimX, chimTopY * 0.5, chimZ, 0.72, chimTopY + 0.5, 0.72);
-    addBox(cottageGroup, unitBox, stoneMat, chimX, chimTopY + 0.28, chimZ, 0.88, 0.16, 0.88);
+    const chimTopY = spec.height + spec.roofPeak + 0.62;
+    addTexturedBox(cottageGroup, darkStoneMat, chimX, chimTopY * 0.5, chimZ, 0.78, chimTopY + 0.45, 0.78, 1.4);
+    addTexturedBox(cottageGroup, stoneMat, chimX, chimTopY + 0.28, chimZ, 0.96, 0.16, 0.96, 1.2);
+    for (const ox of [-0.19, 0.19]) {
+      const pot = addBox(cottageGroup, unitCyl, flueMat, chimX + ox, chimTopY + 0.5, chimZ, 0.11, 0.34, 0.11);
+      pot.castShadow = true;
+    }
+
     const puffs = [];
     for (let p = 0; p < SMOKE_COUNT_PER_CHIMNEY; p += 1) {
-      const smokeMat = trackMat(new THREE.MeshBasicMaterial({
-        color: 0xd8dad6, transparent: true, opacity: 0.18, depthWrite: false,
-      }));
-      const puff = new THREE.Mesh(smokeGeo, smokeMat);
+      let puff;
+      let smokeMat;
+      if (mats.smokeTex) {
+        smokeMat = trackMat(new THREE.SpriteMaterial({
+          map: mats.smokeTex, color: 0xd8dcd9, transparent: true, opacity: 0.22, depthWrite: false,
+        }));
+        puff = new THREE.Sprite(smokeMat);
+      } else {
+        smokeMat = trackMat(new THREE.MeshBasicMaterial({
+          color: 0xd8dad6, transparent: true, opacity: 0.18, depthWrite: false,
+        }));
+        puff = new THREE.Mesh(smokeGeo, smokeMat);
+      }
       puff.visible = false;
       cottageGroup.add(puff);
       puffs.push({ mesh: puff, mat: smokeMat, offset: p / SMOKE_COUNT_PER_CHIMNEY });
@@ -625,13 +688,13 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     smokeEntries.push({
       puffs,
       originX: chimX,
-      originY: chimTopY + 0.42,
+      originY: chimTopY + 0.72,
       originZ: chimZ,
       alwaysSmoke: spec.alwaysSmoke,
       phase: spec.x * 0.31 + spec.z * 0.19,
     });
 
-    // Door, windows, and overhanging covered porch on the inward-facing side.
+    // Porch deck, slate canopy roof, posts, knee braces, and balustrades.
     const px = spec.porch.x - spec.x;
     const pz = spec.porch.z - spec.z;
     const pw = spec.porch.halfWidth * 2;
@@ -639,43 +702,88 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     const isZFront = spec.front === 'south' || spec.front === 'north';
     const frontSign = spec.front === 'south' || spec.front === 'east' ? 1 : -1;
 
-    // Porch deck & roof canopy.
-    addBox(cottageGroup, unitBox, woodMat, px, 0.16, pz, pw, 0.36, pd);
-    addBox(cottageGroup, unitBox, roofMat, px, 2.75, pz, pw + 0.25, 0.16, pd + 0.25);
+    addTexturedBox(cottageGroup, woodMat, px, 0.18, pz, pw, 0.38, pd, 1.5);
+    addTexturedBox(cottageGroup, stoneMat, px, -0.36, pz, pw + 0.12, 0.85, pd + 0.12, 1.8);
+    addTexturedBox(cottageGroup, roofMat, px, 2.78, pz, pw + 0.36, 0.16, pd + 0.36, 1.8);
+    addTexturedBox(cottageGroup, trimMat, px, 2.66, pz, pw + 0.24, 0.12, pd + 0.24, 2.0);
 
-    // Porch posts.
-    const postOffsets = [-0.46, 0.46];
-    for (const frac of postOffsets) {
+    for (const frac of [-0.46, 0.46]) {
       const ox = isZFront ? px + pw * frac : px + frontSign * (pd * 0.42);
       const oz = isZFront ? pz + frontSign * (pd * 0.42) : pz + pd * frac;
-      addBox(cottageGroup, unitBox, darkWoodMat, ox, 1.48, oz, 0.16, 2.52, 0.16);
+      addTexturedBox(cottageGroup, trimMat, ox, 1.52, oz, 0.16, 2.48, 0.16, 1.5);
+    }
+    // Side porch railings framing the entry steps cleanly.
+    if (isZFront) {
+      for (const side of [-1, 1]) {
+        const railLen = pw * 0.3;
+        addTexturedBox(cottageGroup, trimMat, px + side * (pw * 0.32), 1.0, pz + frontSign * (pd * 0.42), railLen, 0.08, 0.1, 1.6);
+        addTexturedBox(cottageGroup, woodMat, px + side * (pw * 0.32), 0.68, pz + frontSign * (pd * 0.42), railLen - 0.1, 0.06, 0.06, 1.6);
+      }
+      addTexturedBox(cottageGroup, stoneMat, px, 0.08, pz + frontSign * (pd * 0.62), 1.65, 0.22, 0.62, 1.4);
+    } else {
+      for (const side of [-1, 1]) {
+        const railLen = pd * 0.3;
+        addTexturedBox(cottageGroup, trimMat, px + frontSign * (pd * 0.42), 1.0, pz + side * (pd * 0.32), 0.1, 0.08, railLen, 1.6);
+        addTexturedBox(cottageGroup, woodMat, px + frontSign * (pd * 0.42), 0.68, pz + side * (pd * 0.32), 0.06, 0.06, railLen - 0.1, 1.6);
+      }
+      addTexturedBox(cottageGroup, stoneMat, px + frontSign * (pd * 0.62), 0.08, pz, 0.62, 0.22, 1.65, 1.4);
     }
 
-    // Oak door, mullioned glowing windows, and warm porch lantern.
+    // Helper for detailed shuttered, curtained, mullioned windows.
+    const addWindow = (wx, wy, wz, alongZ) => {
+      if (alongZ) {
+        addTexturedBox(cottageGroup, trimMat, wx, wy, wz, 1.16, 1.24, 0.08, 1.2, false);
+        addBox(cottageGroup, unitBox, winMat, wx, wy, wz + frontSign * 0.025, 0.94, 1.0, 0.05, false);
+        addBox(cottageGroup, unitBox, trimMat, wx, wy, wz + frontSign * 0.055, 0.06, 1.0, 0.04, false);
+        addBox(cottageGroup, unitBox, trimMat, wx, wy, wz + frontSign * 0.055, 0.94, 0.06, 0.04, false);
+        addTexturedBox(cottageGroup, stoneMat, wx, wy - 0.66, wz + frontSign * 0.08, 1.28, 0.12, 0.22, 1.2, false);
+        for (const s of [-1, 1]) {
+          addTexturedBox(cottageGroup, shutterMat, wx + s * 0.72, wy, wz + frontSign * 0.04, 0.34, 1.16, 0.06, 1.2, false);
+        }
+      } else {
+        addTexturedBox(cottageGroup, trimMat, wx, wy, wz, 0.08, 1.24, 1.16, 1.2, false);
+        addBox(cottageGroup, unitBox, winMat, wx + frontSign * 0.025, wy, wz, 0.05, 1.0, 0.94, false);
+        addBox(cottageGroup, unitBox, trimMat, wx + frontSign * 0.055, wy, wz, 0.04, 1.0, 0.06, false);
+        addBox(cottageGroup, unitBox, trimMat, wx + frontSign * 0.055, wy, wz, 0.04, 0.06, 0.94, false);
+        addTexturedBox(cottageGroup, stoneMat, wx + frontSign * 0.08, wy - 0.66, wz, 0.22, 0.12, 1.28, 1.2, false);
+        for (const s of [-1, 1]) {
+          addTexturedBox(cottageGroup, shutterMat, wx + frontSign * 0.04, wy, wz + s * 0.72, 0.06, 1.16, 0.34, 1.2, false);
+        }
+      }
+    };
+
+    // Panelled wooden door, porch lamp, and shuttered front/side/rear windows.
     if (isZFront) {
       const fz = frontSign * (spec.depth * 0.5 + 0.04);
-      addBox(cottageGroup, unitBox, darkWoodMat, 0, 1.32, fz, 1.08, 2.18, 0.1);
-      addBox(cottageGroup, unitBox, lanternGlassMat, 0.78, 1.98, fz + frontSign * 0.1, 0.14, 0.2, 0.14, false);
-      for (const wx of [-2.05, 2.05]) {
-        addBox(cottageGroup, unitBox, trimMat, wx, 1.9, fz, 1.08, 1.14, 0.06, false);
-        addBox(cottageGroup, unitBox, winMat, wx, 1.9, fz + frontSign * 0.02, 0.9, 0.96, 0.05, false);
-        addBox(cottageGroup, unitBox, trimMat, wx, 1.9, fz + frontSign * 0.05, 0.06, 0.96, 0.04, false);
-        addBox(cottageGroup, unitBox, trimMat, wx, 1.9, fz + frontSign * 0.05, 0.9, 0.06, 0.04, false);
+      addTexturedBox(cottageGroup, trimMat, 0, 1.4, fz, 1.32, 2.34, 0.1, 1.5, false);
+      addBox(cottageGroup, unitBox, doorMat, 0, 1.36, fz + frontSign * 0.03, 1.08, 2.16, 0.08, false);
+      addBox(cottageGroup, unitBox, ironMat, 0.86, 2.14, fz + frontSign * 0.14, 0.22, 0.05, 0.22, false);
+      addBox(cottageGroup, unitBox, lanternGlassMat, 0.86, 1.98, fz + frontSign * 0.14, 0.15, 0.22, 0.15, false);
+      addWindow(-2.1, 1.92, fz, true);
+      addWindow(2.1, 1.92, fz, true);
+      // Rear & gable-side windows so cottages look real from every direction.
+      addTexturedBox(cottageGroup, trimMat, 0, 1.95, -fz, 1.18, 1.2, 0.08, 1.2, false);
+      addBox(cottageGroup, unitBox, winMat, 0, 1.95, -fz - frontSign * 0.025, 0.96, 0.98, 0.05, false);
+      for (const side of [-1, 1]) {
+        const sx = side * (spec.width * 0.5 + 0.04);
+        addTexturedBox(cottageGroup, trimMat, sx, 1.95, 0, 0.08, 1.16, 1.06, 1.2, false);
+        addBox(cottageGroup, unitBox, winMat, sx + side * 0.025, 1.95, 0, 0.05, 0.94, 0.86, false);
       }
-      addBox(cottageGroup, unitBox, trimMat, 0, 1.95, -fz, 1.14, 1.1, 0.06, false);
-      addBox(cottageGroup, unitBox, winMat, 0, 1.95, -fz - frontSign * 0.02, 0.98, 0.92, 0.05, false);
     } else {
       const fx = frontSign * (spec.width * 0.5 + 0.04);
-      addBox(cottageGroup, unitBox, darkWoodMat, fx, 1.32, 0, 0.1, 2.18, 1.08);
-      addBox(cottageGroup, unitBox, lanternGlassMat, fx + frontSign * 0.1, 1.98, 0.78, 0.14, 0.2, 0.14, false);
-      for (const wz of [-2.05, 2.05]) {
-        addBox(cottageGroup, unitBox, trimMat, fx, 1.9, wz, 0.06, 1.14, 1.08, false);
-        addBox(cottageGroup, unitBox, winMat, fx + frontSign * 0.02, 1.9, wz, 0.05, 0.96, 0.9, false);
-        addBox(cottageGroup, unitBox, trimMat, fx + frontSign * 0.05, 1.9, wz, 0.04, 0.96, 0.06, false);
-        addBox(cottageGroup, unitBox, trimMat, fx + frontSign * 0.05, 1.9, wz, 0.04, 0.06, 0.9, false);
+      addTexturedBox(cottageGroup, trimMat, fx, 1.4, 0, 0.1, 2.34, 1.32, 1.5, false);
+      addBox(cottageGroup, unitBox, doorMat, fx + frontSign * 0.03, 1.36, 0, 0.08, 2.16, 1.08, false);
+      addBox(cottageGroup, unitBox, ironMat, fx + frontSign * 0.14, 2.14, 0.86, 0.22, 0.05, 0.22, false);
+      addBox(cottageGroup, unitBox, lanternGlassMat, fx + frontSign * 0.14, 1.98, 0.86, 0.15, 0.22, 0.15, false);
+      addWindow(fx, 1.92, -2.1, false);
+      addWindow(fx, 1.92, 2.1, false);
+      addTexturedBox(cottageGroup, trimMat, -fx, 1.95, 0, 0.08, 1.2, 1.18, 1.2, false);
+      addBox(cottageGroup, unitBox, winMat, -fx - frontSign * 0.025, 1.95, 0, 0.05, 0.98, 0.96, false);
+      for (const side of [-1, 1]) {
+        const sz = side * (spec.depth * 0.5 + 0.04);
+        addTexturedBox(cottageGroup, trimMat, 0, 1.95, sz, 1.06, 1.16, 0.08, 1.2, false);
+        addBox(cottageGroup, unitBox, winMat, 0, 1.95, sz + side * 0.025, 0.86, 0.94, 0.05, false);
       }
-      addBox(cottageGroup, unitBox, trimMat, -fx, 1.95, 0, 0.06, 1.1, 1.14, false);
-      addBox(cottageGroup, unitBox, winMat, -fx - frontSign * 0.02, 1.95, 0, 0.05, 0.92, 0.98, false);
     }
 
     group.add(cottageGroup);
@@ -691,20 +799,20 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     });
   }
 
-  // 5. Covered market stall awning (acts as rain shelter in the square!).
+  // 5. Striped woven canvas market stall awning (acts as rain shelter in the square!).
   const awningY = groundHeight(VILLAGE_AWNING.x, VILLAGE_AWNING.z);
   const awning = new THREE.Group();
   awning.name = 'Village market awning';
   awning.position.set(VILLAGE_AWNING.x, awningY, VILLAGE_AWNING.z);
   for (const sx of [-1.9, 1.9]) {
     for (const sz of [-1.3, 1.3]) {
-      addBox(awning, unitBox, darkWoodMat, sx, 1.35, sz, 0.13, 2.75, 0.13);
+      addTexturedBox(awning, darkWoodMat, sx, 1.35, sz, 0.13, 2.75, 0.13, 1.6);
     }
   }
-  const canvasRoof = addBox(awning, unitBox, clothMat, 0, 2.74, 0, 4.5, 0.12, 3.3);
-  canvasRoof.rotation.x = 0.06;
-  addBox(awning, unitBox, woodMat, -1.25, 0.45, 0.95, 1.05, 0.85, 0.72);
-  addBox(awning, unitBox, darkWoodMat, 1.2, 0.38, 0.95, 0.92, 0.72, 0.68);
+  const canvasRoof = addTexturedBox(awning, awningMat, 0, 2.74, 0, 4.5, 0.12, 3.3, 4.2);
+  canvasRoof.rotation.x = 0.08;
+  addTexturedBox(awning, woodMat, -1.25, 0.45, 0.95, 1.05, 0.85, 0.72, 1.2);
+  addTexturedBox(awning, darkWoodMat, 1.2, 0.38, 0.95, 0.92, 0.72, 0.68, 1.2);
   group.add(awning);
   shelters.push({
     x: VILLAGE_AWNING.x, z: VILLAGE_AWNING.z,
@@ -717,14 +825,14 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   // 6. Village work props: herb beds, woodpile, fish drying rack, notice board, benches.
   const herbG = new THREE.Group();
   herbG.position.set(VILLAGE_PROPS.herbs.x, groundHeight(VILLAGE_PROPS.herbs.x, VILLAGE_PROPS.herbs.z), VILLAGE_PROPS.herbs.z);
-  addBox(herbG, unitBox, woodMat, 0, 0.2, 0, 2.2, 0.42, 1.4);
+  addTexturedBox(herbG, woodMat, 0, 0.2, 0, 2.2, 0.42, 1.4, 1.4);
   addBox(herbG, unitBox, herbMat, 0, 0.44, 0, 1.9, 0.14, 1.1);
   group.add(herbG);
   circleColliders.push(VILLAGE_PROPS.herbs);
 
   const woodG = new THREE.Group();
   woodG.position.set(VILLAGE_PROPS.woodpile.x, groundHeight(VILLAGE_PROPS.woodpile.x, VILLAGE_PROPS.woodpile.z), VILLAGE_PROPS.woodpile.z);
-  addBox(woodG, unitBox, darkWoodMat, 0, 0.42, 0, 2.0, 0.85, 1.0);
+  addTexturedBox(woodG, darkWoodMat, 0, 0.42, 0, 2.0, 0.85, 1.0, 1.4);
   addBox(woodG, unitCyl, woodMat, -0.4, 0.92, 0, 0.18, 0.9, 0.18).rotation.z = Math.PI / 2;
   addBox(woodG, unitCyl, woodMat, 0.35, 0.92, 0.12, 0.16, 0.85, 0.16).rotation.z = Math.PI / 2;
   group.add(woodG);
@@ -732,9 +840,9 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
 
   const rackG = new THREE.Group();
   rackG.position.set(VILLAGE_PROPS.fishRack.x, groundHeight(VILLAGE_PROPS.fishRack.x, VILLAGE_PROPS.fishRack.z), VILLAGE_PROPS.fishRack.z);
-  addBox(rackG, unitBox, darkWoodMat, -0.95, 1.05, 0, 0.12, 2.2, 0.12);
-  addBox(rackG, unitBox, darkWoodMat, 0.95, 1.05, 0, 0.12, 2.2, 0.12);
-  addBox(rackG, unitBox, woodMat, 0, 1.95, 0, 2.2, 0.1, 0.1);
+  addTexturedBox(rackG, darkWoodMat, -0.95, 1.05, 0, 0.12, 2.2, 0.12, 1.4);
+  addTexturedBox(rackG, darkWoodMat, 0.95, 1.05, 0, 0.12, 2.2, 0.12, 1.4);
+  addTexturedBox(rackG, woodMat, 0, 1.95, 0, 2.2, 0.1, 0.1, 1.4);
   addBox(rackG, unitBox, ropeMat, 0, 1.35, 0, 1.85, 1.05, 0.06, false);
   group.add(rackG);
   circleColliders.push(VILLAGE_PROPS.fishRack);
@@ -742,11 +850,12 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   const boardG = new THREE.Group();
   boardG.position.set(VILLAGE_PROPS.noticeBoard.x, surfaceY(VILLAGE_PROPS.noticeBoard.x, VILLAGE_PROPS.noticeBoard.z), VILLAGE_PROPS.noticeBoard.z);
   boardG.rotation.y = Math.PI / 2;
-  addBox(boardG, unitBox, darkWoodMat, -0.55, 0.95, 0, 0.1, 2.0, 0.1);
-  addBox(boardG, unitBox, darkWoodMat, 0.55, 0.95, 0, 0.1, 2.0, 0.1);
-  addBox(boardG, unitBox, woodMat, 0, 1.55, 0, 1.32, 0.9, 0.1);
-  addBox(boardG, unitBox, ropeMat, -0.25, 1.62, 0.07, 0.34, 0.4, 0.02, false);
-  addBox(boardG, unitBox, ropeMat, 0.22, 1.48, 0.07, 0.38, 0.32, 0.02, false);
+  addTexturedBox(boardG, darkWoodMat, -0.55, 0.95, 0, 0.1, 2.0, 0.1, 1.4);
+  addTexturedBox(boardG, darkWoodMat, 0.55, 0.95, 0, 0.1, 2.0, 0.1, 1.4);
+  addTexturedBox(boardG, woodMat, 0, 1.55, 0, 1.32, 0.9, 0.1, 1.4);
+  addTexturedBox(boardG, darkWoodMat, 0, 2.08, 0, 1.52, 0.12, 0.36, 1.4);
+  addBox(boardG, unitBox, parchmentMat, -0.25, 1.62, 0.07, 0.34, 0.4, 0.02, false);
+  addBox(boardG, unitBox, parchmentMat, 0.22, 1.48, 0.07, 0.38, 0.32, 0.02, false);
   group.add(boardG);
   circleColliders.push(VILLAGE_PROPS.noticeBoard);
 
@@ -755,9 +864,9 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     const bG = new THREE.Group();
     bG.position.set(spec.x, surfaceY(spec.x, spec.z), spec.z);
     bG.rotation.y = yaw;
-    addBox(bG, unitBox, woodMat, 0, 0.48, 0, 1.65, 0.1, 0.52);
-    addBox(bG, unitBox, darkWoodMat, -0.68, 0.24, 0, 0.12, 0.48, 0.44);
-    addBox(bG, unitBox, darkWoodMat, 0.68, 0.24, 0, 0.12, 0.48, 0.44);
+    addTexturedBox(bG, woodMat, 0, 0.48, 0, 1.65, 0.1, 0.52, 1.4);
+    addTexturedBox(bG, darkWoodMat, -0.68, 0.24, 0, 0.12, 0.48, 0.44, 1.4);
+    addTexturedBox(bG, darkWoodMat, 0.68, 0.24, 0, 0.12, 0.48, 0.44, 1.4);
     group.add(bG);
     circleColliders.push(spec);
   }
@@ -880,9 +989,14 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     const flicker = 0.88 + 0.12 * Math.sin(elapsed * 7.8) + (storm ? 0.14 * Math.sin(elapsed * 19.3) : 0);
     hearthLight.intensity = distSqCenter < HEARTH_LIGHT_DISTANCE_SQ
       ? (1.4 + warmFactor * 1.65) * flicker : 0;
-    flameCone.scale.set(0.88 + (storm ? 0.22 : 0.08) * Math.sin(elapsed * 9.5), 0.9 + 0.24 * Math.sin(elapsed * 11.2), 0.88 + 0.08 * Math.cos(elapsed * 8.1));
-    flameCone.rotation.z = windDirX * clamp(windSpeed / 40, 0, 0.38);
-    flameCone.rotation.x = -windDirZ * clamp(windSpeed / 40, 0, 0.38);
+    flameCone.scale.set(0.92 + (storm ? 0.16 : 0.06) * Math.sin(elapsed * 9.5), 0.94 + 0.16 * Math.sin(elapsed * 11.2), 0.92 + 0.06 * Math.cos(elapsed * 8.1));
+    flameCone.rotation.z = windDirX * clamp(windSpeed / 40, 0, 0.34);
+    flameCone.rotation.x = -windDirZ * clamp(windSpeed / 40, 0, 0.34);
+    for (let f = 0; f < flameSprites.length; f += 1) {
+      const entry = flameSprites[f];
+      entry.sprite.position.x = entry.baseX + Math.sin(elapsed * 8.5 + entry.phase) * 0.05;
+      entry.sprite.position.y = entry.baseY + Math.sin(elapsed * 12.0 + entry.phase) * 0.06;
+    }
     coalMat.emissiveIntensity = 1.0 + warmFactor * 0.75 + 0.2 * Math.sin(elapsed * 5.2);
 
     // Village street lanterns illuminate warmly at dusk/night/storm and sway in wind.
@@ -906,7 +1020,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
       w.mat.emissiveIntensity = glow + 0.04 * Math.sin(elapsed * 3.1 + w.seed);
     }
 
-    // Chimney smoke puffs bend with wind direction and thicken at dawn/dusk/night/cold rain.
+    // Chimney smoke wisps bend with wind direction and thicken at dawn/dusk/night/cold rain.
     const smokeActive = distSqCenter < 155 * 155;
     for (let i = 0; i < smokeEntries.length; i += 1) {
       const entry = smokeEntries[i];
@@ -915,16 +1029,16 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
         const puff = entry.puffs[p];
         if (!smokeActive || !lit) { puff.mesh.visible = false; continue; }
         const life = positiveMod(elapsed * 0.22 + puff.offset + entry.phase * 0.1, 1);
-        const drift = life * (1.6 + windSpeed * 0.24);
+        const drift = life * (1.6 + windSpeed * 0.26);
         puff.mesh.visible = true;
         puff.mesh.position.set(
-          entry.originX + windDirX * drift + Math.sin(elapsed * 1.4 + p) * 0.14 * life,
-          entry.originY + life * 4.4,
-          entry.originZ + windDirZ * drift + Math.cos(elapsed * 1.2 + p) * 0.14 * life,
+          entry.originX + windDirX * drift + Math.sin(elapsed * 1.4 + p) * 0.16 * life,
+          entry.originY + life * 4.2,
+          entry.originZ + windDirZ * drift + Math.cos(elapsed * 1.2 + p) * 0.16 * life,
         );
-        const scale = 0.75 + life * 2.25;
+        const scale = mats.smokeTex ? (0.95 + life * 2.55) : (0.7 + life * 1.9);
         puff.mesh.scale.setScalar(scale);
-        puff.mat.opacity = Math.sin(life * Math.PI) * (storm ? 0.18 : 0.28);
+        puff.mat.opacity = Math.sin(life * Math.PI) * (storm ? 0.2 : 0.32);
       }
     }
 
@@ -1059,6 +1173,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     scene.remove(group);
     for (const geo of ownedGeos) geo.dispose();
     for (const mat of ownedMats) mat.dispose();
+    mats.dispose();
     for (const source of models.values()) disposeModelSource(source);
     models.clear();
   }
