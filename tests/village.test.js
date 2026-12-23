@@ -19,21 +19,33 @@ import { isLake } from '../src/inlandLake.js';
 import { FIELD_LOGS } from '../src/fieldLogs.js';
 import { RESIDENT_SITES } from '../src/islandResidents.js';
 import { HARBOR_PROP_SITES } from '../src/harborProps.js';
+import { PRISON_LAYOUT } from '../src/setDressing.js';
+import { ancillaryFootprints } from '../src/buildingDetails.js';
 import { islandTerrainHeightAt } from '../src/world.js';
 import { LANDMARK_AUDIO_SOURCES } from '../src/audio.js';
 
-test('Greywake Village site sits on flat dry meadow clear of roads, lake, sites, logs, and NPCs', () => {
+test('Greywake Village site sits on flat dry meadow clear of roads, lake, prison, sites, logs, and NPCs', () => {
   assert.ok(SITES.some((s) => s.id === 'village'));
   const banner = formatSiteBanner(VILLAGE_SITE);
   assert.equal(banner.title, 'GREYWAKE VILLAGE');
-  assert.equal(banner.subtitle, 'COASTAL HAMLET · E 20 · S 35');
+  assert.equal(banner.subtitle, 'COASTAL HAMLET · E 10 · N 130');
   assert.equal(LANDMARK_AUDIO_SOURCES.villageHearth.x, VILLAGE_HEARTH.x);
   assert.equal(LANDMARK_AUDIO_SOURCES.villageHearth.z, VILLAGE_HEARTH.z);
 
+  const pb = PRISON_LAYOUT.bounds;
+  const anc = ancillaryFootprints(SITES.filter((s) => s.id !== 'village'));
   const heights = [];
   for (const c of VILLAGE_COTTAGES) {
     assert.equal(isRoad(c.x, c.z, 8), false, `${c.id} must stay clear of roads`);
     assert.equal(isLake(c.x, c.z, 12), false, `${c.id} must stay clear of lake`);
+    const prisonDist = Math.hypot(
+      Math.max(pb.minX - c.x, 0, c.x - pb.maxX),
+      Math.max(pb.minZ - c.z, 0, c.z - pb.maxZ),
+    );
+    assert.ok(prisonDist > 100, `${c.id} must stay clear of Detention Annex compound (got ${prisonDist.toFixed(1)} m)`);
+    for (const f of anc) {
+      assert.ok(Math.hypot(c.x - f.x, c.z - f.z) > 60, `${c.id} clear of ancillary building`);
+    }
     heights.push(islandTerrainHeightAt(c.x, c.z));
     for (const s of SITES) {
       if (s.id === 'village') continue;

@@ -8,7 +8,7 @@ export const MAIN_LIGHTHOUSE_SITE = Object.freeze({
 
 export const VILLAGE_SITE = Object.freeze({
   id: 'village', name: 'Greywake Village',
-  x: 20, z: 35, kind: 'village', scale: [58, 52],
+  x: 10, z: -130, kind: 'village', scale: [58, 52],
 });
 
 export const SITES = Object.freeze([

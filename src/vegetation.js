@@ -446,7 +446,10 @@ function treePositions(surface, random, isLake) {
     if (!grid.has(key)) grid.set(key, []);
     grid.get(key).push(root);
   }
-  return roots;
+  const villages = SITES.filter((site) => site.kind === 'village');
+  return villages.length
+    ? roots.filter((root) => villages.every((v) => Math.hypot(root.x - v.x, root.z - v.z) >= 24))
+    : roots;
 }
 
 function leafSprayTexture() {

@@ -3,130 +3,135 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 
 // Greywake Village: a small, weathered coastal hamlet nestled on the gentle
-// central meadow plateau (x: 20, z: 35). Cottages are axis-aligned so wall
-// collision AABBs and covered-porch rain shelter rects stay exact.
-export const VILLAGE_CENTER = Object.freeze({ x: 20, z: 35 });
-export const VILLAGE_HEARTH = Object.freeze({ x: 20, z: 35, radius: 1.35 });
+// highland meadow overlooking the inland tarn (x: 10, z: -130), 140 m clear of
+// the Detention Annex fence. Cottages are axis-aligned so wall collision AABBs
+// and covered-porch rain shelter rects stay exact.
+const OX = -10;
+const OZ = -165;
+const pt = (x, z) => ({ x: x + OX, z: z + OZ });
+
+export const VILLAGE_CENTER = Object.freeze(pt(20, 35));
+export const VILLAGE_HEARTH = Object.freeze({ ...pt(20, 35), radius: 1.35 });
 export const VILLAGE_AWNING = Object.freeze({
   id: 'village_market_awning',
-  x: 28, z: 42.5,
+  ...pt(28, 42.5),
   halfWidth: 2.3, halfDepth: 1.7,
 });
 
 export const VILLAGE_LANTERNS = Object.freeze([
-  Object.freeze({ id: 'vl_nw', x: 14.2, z: 29.2 }),
-  Object.freeze({ id: 'vl_ne', x: 25.8, z: 29.2 }),
-  Object.freeze({ id: 'vl_sw', x: 14.2, z: 40.8 }),
-  Object.freeze({ id: 'vl_se', x: 25.8, z: 40.8 }),
+  Object.freeze({ id: 'vl_nw', ...pt(14.2, 29.2) }),
+  Object.freeze({ id: 'vl_ne', ...pt(25.8, 29.2) }),
+  Object.freeze({ id: 'vl_sw', ...pt(14.2, 40.8) }),
+  Object.freeze({ id: 'vl_se', ...pt(25.8, 40.8) }),
 ]);
 
 export const VILLAGE_COTTAGES = Object.freeze([
   Object.freeze({
     id: 'maren_house',
     name: 'Herb Cottage',
-    x: 11, z: 18,
+    ...pt(11, 18),
     width: 7.6, depth: 5.8,
     height: 3.4, roofPeak: 2.15,
     front: 'south',
     wallColor: 0x9b8e78,
     trimColor: 0x3b352f,
     roofColor: 0x374147,
-    doorX: 11, doorZ: 21.8,
-    porch: Object.freeze({ x: 11, z: 22.1, halfWidth: 3.3, halfDepth: 1.2 }),
-    chimney: Object.freeze({ x: 8.4, z: 17.5 }),
+    doorX: 11 + OX, doorZ: 21.8 + OZ,
+    porch: Object.freeze({ ...pt(11, 22.1), halfWidth: 3.3, halfDepth: 1.2 }),
+    chimney: Object.freeze(pt(8.4, 17.5)),
     alwaysSmoke: false,
   }),
   Object.freeze({
     id: 'tomas_house',
     name: 'Joiner’s House',
-    x: 29, z: 18,
+    ...pt(29, 18),
     width: 7.6, depth: 5.8,
     height: 3.5, roofPeak: 2.2,
     front: 'south',
     wallColor: 0x62737c,
     trimColor: 0x2f3335,
     roofColor: 0x2f383d,
-    doorX: 29, doorZ: 21.8,
-    porch: Object.freeze({ x: 29, z: 22.1, halfWidth: 3.3, halfDepth: 1.2 }),
-    chimney: Object.freeze({ x: 31.6, z: 17.5 }),
+    doorX: 29 + OX, doorZ: 21.8 + OZ,
+    porch: Object.freeze({ ...pt(29, 22.1), halfWidth: 3.3, halfDepth: 1.2 }),
+    chimney: Object.freeze(pt(31.6, 17.5)),
     alwaysSmoke: false,
   }),
   Object.freeze({
     id: 'nora_house',
     name: 'Bakery Hearth',
-    x: 2, z: 35,
+    ...pt(2, 35),
     width: 5.8, depth: 7.6,
     height: 3.4, roofPeak: 2.25,
     front: 'east',
     wallColor: 0x8d8272,
     trimColor: 0x3c2f27,
     roofColor: 0x3b3634,
-    doorX: 5.8, doorZ: 35,
-    porch: Object.freeze({ x: 6.1, z: 35, halfWidth: 1.2, halfDepth: 3.3 }),
-    chimney: Object.freeze({ x: 1.5, z: 32.4 }),
+    doorX: 5.8 + OX, doorZ: 35 + OZ,
+    porch: Object.freeze({ ...pt(6.1, 35), halfWidth: 1.2, halfDepth: 3.3 }),
+    chimney: Object.freeze(pt(1.5, 32.4)),
     alwaysSmoke: true,
   }),
   Object.freeze({
     id: 'hakon_house',
     name: 'Netmaker’s Loft',
-    x: 38, z: 35,
+    ...pt(38, 35),
     width: 5.8, depth: 7.6,
     height: 3.35, roofPeak: 2.15,
     front: 'west',
     wallColor: 0x737d80,
     trimColor: 0x2c3437,
     roofColor: 0x2d373d,
-    doorX: 34.2, doorZ: 35,
-    porch: Object.freeze({ x: 33.9, z: 35, halfWidth: 1.2, halfDepth: 3.3 }),
-    chimney: Object.freeze({ x: 38.5, z: 37.6 }),
+    doorX: 34.2 + OX, doorZ: 35 + OZ,
+    porch: Object.freeze({ ...pt(33.9, 35), halfWidth: 1.2, halfDepth: 3.3 }),
+    chimney: Object.freeze(pt(38.5, 37.6)),
     alwaysSmoke: false,
   }),
   Object.freeze({
     id: 'soren_house',
     name: 'Watchhouse',
-    x: 20, z: 52,
+    ...pt(20, 52),
     width: 8.2, depth: 5.8,
     height: 3.65, roofPeak: 2.35,
     front: 'north',
     wallColor: 0x76736d,
     trimColor: 0x2d3032,
     roofColor: 0x30373c,
-    doorX: 20, doorZ: 48.2,
-    porch: Object.freeze({ x: 20, z: 47.9, halfWidth: 3.6, halfDepth: 1.2 }),
-    chimney: Object.freeze({ x: 22.8, z: 52.5 }),
+    doorX: 20 + OX, doorZ: 48.2 + OZ,
+    porch: Object.freeze({ ...pt(20, 47.9), halfWidth: 3.6, halfDepth: 1.2 }),
+    chimney: Object.freeze(pt(22.8, 52.5)),
     alwaysSmoke: true,
   }),
 ]);
 
 export const VILLAGE_PROPS = Object.freeze({
-  herbs: Object.freeze({ x: 11, z: 27.6, radius: 1.15 }),
-  woodpile: Object.freeze({ x: 29.5, z: 27.0, radius: 1.2 }),
-  fishRack: Object.freeze({ x: 31.8, z: 44.2, radius: 1.1 }),
-  noticeBoard: Object.freeze({ x: 14.8, z: 35.0, radius: 0.5 }),
-  benchSw: Object.freeze({ x: 17.0, z: 38.2, radius: 0.72 }),
-  benchNe: Object.freeze({ x: 23.0, z: 31.8, radius: 0.72 }),
+  herbs: Object.freeze({ ...pt(11, 27.6), radius: 1.15 }),
+  woodpile: Object.freeze({ ...pt(29.5, 27.0), radius: 1.2 }),
+  fishRack: Object.freeze({ ...pt(31.8, 44.2), radius: 1.1 }),
+  noticeBoard: Object.freeze({ ...pt(14.8, 35.0), radius: 0.5 }),
+  benchSw: Object.freeze({ ...pt(17.0, 38.2), radius: 0.72 }),
+  benchNe: Object.freeze({ ...pt(23.0, 31.8), radius: 0.72 }),
 });
 
 export const VILLAGE_RESIDENTS = Object.freeze([
   Object.freeze({
     id: 'village_maren', name: 'Maren', role: 'Herbalist', model: 'iris',
     homeId: 'maren_house',
-    porch: Object.freeze({ x: 11.0, z: 22.2 }),
-    hearthSpot: Object.freeze({ x: 17.5, z: 33.4 }),
-    dawnSpot: Object.freeze({ x: 11.0, z: 26.0 }),
-    rainShelter: Object.freeze({ x: 11.0, z: 22.2 }),
+    porch: Object.freeze(pt(11.0, 22.2)),
+    hearthSpot: Object.freeze(pt(17.5, 33.4)),
+    dawnSpot: Object.freeze(pt(11.0, 26.0)),
+    rainShelter: Object.freeze(pt(11.0, 22.2)),
     workSpots: Object.freeze([
-      Object.freeze({ label: 'Tending herb beds', x: 12.6, z: 27.2 }),
-      Object.freeze({ label: 'Checking market baskets', x: 26.4, z: 41.2 }),
-      Object.freeze({ label: 'Reading village notices', x: 15.8, z: 35.0 }),
-      Object.freeze({ label: 'Gathering willow bark', x: 14.2, z: 25.0 }),
+      Object.freeze({ label: 'Tending herb beds', ...pt(12.6, 27.2) }),
+      Object.freeze({ label: 'Checking market baskets', ...pt(26.4, 41.2) }),
+      Object.freeze({ label: 'Reading village notices', ...pt(15.8, 35.0) }),
+      Object.freeze({ label: 'Gathering willow bark', ...pt(14.2, 25.0) }),
     ]),
     lines: Object.freeze({
       clear: 'Rare dry morning. I hung the sage bundles out before the salt air turns.',
       mist: 'The sea mist keeps the moss sweet, though it stiffens my knees before noon.',
       rain: 'Step under the porch eaves if you like—rain’s coming sideways off the ridge.',
       storm: 'Shut the latches! We keep indoors till the squall blows east of the sound.',
-      dawn: 'Morning kettle is on. The valley fog always lifts last behind the bakery.',
+      dawn: 'Morning kettle is on. The lake fog always lifts last behind the bakery.',
       dusk: 'Come warm your hands by the brazier before the dark settles in.',
       night: 'All quiet by the hearth tonight. Go carefully past the crossroads.',
       logReaction: 'Those old station slips you found—we never knew half of what got signed in the Annex.',
@@ -136,15 +141,15 @@ export const VILLAGE_RESIDENTS = Object.freeze([
   Object.freeze({
     id: 'village_tomas', name: 'Tomas', role: 'Carpenter', model: 'elias',
     homeId: 'tomas_house',
-    porch: Object.freeze({ x: 29.0, z: 22.2 }),
-    hearthSpot: Object.freeze({ x: 22.6, z: 33.4 }),
-    dawnSpot: Object.freeze({ x: 28.0, z: 26.2 }),
-    rainShelter: Object.freeze({ x: 29.0, z: 22.2 }),
+    porch: Object.freeze(pt(29.0, 22.2)),
+    hearthSpot: Object.freeze(pt(22.6, 33.4)),
+    dawnSpot: Object.freeze(pt(28.0, 26.2)),
+    rainShelter: Object.freeze(pt(29.0, 22.2)),
     workSpots: Object.freeze([
-      Object.freeze({ label: 'Splitting hearth timber', x: 27.9, z: 26.8 }),
-      Object.freeze({ label: 'Inspecting market awning', x: 28.0, z: 40.3 }),
-      Object.freeze({ label: 'Checking watchhouse door', x: 18.8, z: 47.4 }),
-      Object.freeze({ label: 'Trimming roof shingles', x: 29.6, z: 25.4 }),
+      Object.freeze({ label: 'Splitting hearth timber', ...pt(27.9, 26.8) }),
+      Object.freeze({ label: 'Inspecting market awning', ...pt(28.0, 40.3) }),
+      Object.freeze({ label: 'Checking watchhouse door', ...pt(18.8, 47.4) }),
+      Object.freeze({ label: 'Trimming roof shingles', ...pt(29.6, 25.4) }),
     ]),
     lines: Object.freeze({
       clear: 'Good cedar weather. Rain swells every shutter pin inside an hour.',
@@ -161,15 +166,15 @@ export const VILLAGE_RESIDENTS = Object.freeze([
   Object.freeze({
     id: 'village_nora', name: 'Nora', role: 'Baker', model: 'mira',
     homeId: 'nora_house',
-    porch: Object.freeze({ x: 6.2, z: 35.0 }),
-    hearthSpot: Object.freeze({ x: 17.8, z: 36.8 }),
-    dawnSpot: Object.freeze({ x: 16.5, z: 35.4 }),
-    rainShelter: Object.freeze({ x: 6.2, z: 35.0 }),
+    porch: Object.freeze(pt(6.2, 35.0)),
+    hearthSpot: Object.freeze(pt(17.8, 36.8)),
+    dawnSpot: Object.freeze(pt(16.5, 35.4)),
+    rainShelter: Object.freeze(pt(6.2, 35.0)),
     workSpots: Object.freeze([
-      Object.freeze({ label: 'Cooling rye loaves', x: 8.6, z: 34.4 }),
-      Object.freeze({ label: 'Stoking village brazier', x: 17.8, z: 35.0 }),
-      Object.freeze({ label: 'Stocking market stall', x: 27.2, z: 41.9 }),
-      Object.freeze({ label: 'Talking by the bench', x: 16.4, z: 37.3 }),
+      Object.freeze({ label: 'Cooling rye loaves', ...pt(8.6, 34.4) }),
+      Object.freeze({ label: 'Stoking village brazier', ...pt(17.8, 35.0) }),
+      Object.freeze({ label: 'Stocking market stall', ...pt(27.2, 41.9) }),
+      Object.freeze({ label: 'Talking by the bench', ...pt(16.4, 37.3) }),
     ]),
     lines: Object.freeze({
       clear: 'Smell that turf smoke? Ovens draw clean when the sky opens blue.',
@@ -186,22 +191,22 @@ export const VILLAGE_RESIDENTS = Object.freeze([
   Object.freeze({
     id: 'village_hakon', name: 'Hakon', role: 'Fisherman', model: 'oren',
     homeId: 'hakon_house',
-    porch: Object.freeze({ x: 33.8, z: 35.0 }),
-    hearthSpot: Object.freeze({ x: 22.6, z: 36.8 }),
-    dawnSpot: Object.freeze({ x: 31.6, z: 40.5 }),
-    rainShelter: Object.freeze({ x: 28.0, z: 42.3 }),
+    porch: Object.freeze(pt(33.8, 35.0)),
+    hearthSpot: Object.freeze(pt(22.6, 36.8)),
+    dawnSpot: Object.freeze(pt(31.6, 40.5)),
+    rainShelter: Object.freeze(pt(28.0, 42.3)),
     workSpots: Object.freeze([
-      Object.freeze({ label: 'Mending seine nets', x: 30.2, z: 43.2 }),
-      Object.freeze({ label: 'Sorting dry cod', x: 28.6, z: 41.5 }),
-      Object.freeze({ label: 'Watching the northern sky', x: 22.8, z: 27.8 }),
-      Object.freeze({ label: 'Warming up at the fire', x: 22.4, z: 35.0 }),
+      Object.freeze({ label: 'Mending seine nets', ...pt(30.2, 43.2) }),
+      Object.freeze({ label: 'Sorting dry cod', ...pt(28.6, 41.5) }),
+      Object.freeze({ label: 'Watching the northern sky', ...pt(22.8, 27.8) }),
+      Object.freeze({ label: 'Warming up at the fire', ...pt(22.4, 35.0) }),
     ]),
     lines: Object.freeze({
-      clear: 'Bright horizon out west. Good tide for checking the traps off the inlet.',
-      mist: 'Cannot see past the headland stakes. Keeps the skiffs lashed to the posts.',
+      clear: 'Bright horizon out west. Good tide for checking the traps off the tarn and inlet.',
+      mist: 'Cannot see past the tarn reeds. Keeps the skiffs lashed to the posts.',
       rain: 'Drying racks are soaked through—ducked under the awning till it eases off.',
       storm: 'Nobody rows in white water like that. Even the gulls stayed low in the meadow.',
-      dawn: 'Early breeze smells of kelp and rain. Might catch a lull before noon.',
+      dawn: 'Early breeze smells of kelp and pine. Might catch a lull before noon.',
       dusk: 'Coiled the lines dry for the night. Hear that offshore bell drifting up?',
       night: 'There’s a pale lamp past the west rock some nights. Don’t follow it.',
       logReaction: 'So the lighthouse keeper logged that deck light too. Thought I was dreaming.',
@@ -211,30 +216,30 @@ export const VILLAGE_RESIDENTS = Object.freeze([
   Object.freeze({
     id: 'village_soren', name: 'Soren', role: 'Watchman', model: 'tamsin',
     homeId: 'soren_house',
-    porch: Object.freeze({ x: 20.0, z: 47.8 }),
-    hearthSpot: Object.freeze({ x: 20.0, z: 38.2 }),
-    dawnSpot: Object.freeze({ x: 20.0, z: 43.2 }),
-    rainShelter: Object.freeze({ x: 20.0, z: 47.8 }),
+    porch: Object.freeze(pt(20.0, 47.8)),
+    hearthSpot: Object.freeze(pt(20.0, 38.2)),
+    dawnSpot: Object.freeze(pt(20.0, 43.2)),
+    rainShelter: Object.freeze(pt(20.0, 47.8)),
     nightWatch: true,
     patrolSpots: Object.freeze([
-      Object.freeze({ label: 'Checking NW lantern', x: 15.2, z: 30.2 }),
-      Object.freeze({ label: 'Checking NE lantern', x: 24.8, z: 30.2 }),
-      Object.freeze({ label: 'Checking SE lantern', x: 24.8, z: 39.8 }),
-      Object.freeze({ label: 'Checking SW lantern', x: 15.2, z: 39.8 }),
+      Object.freeze({ label: 'Checking NW lantern', ...pt(15.2, 30.2) }),
+      Object.freeze({ label: 'Checking NE lantern', ...pt(24.8, 30.2) }),
+      Object.freeze({ label: 'Checking SE lantern', ...pt(24.8, 39.8) }),
+      Object.freeze({ label: 'Checking SW lantern', ...pt(15.2, 39.8) }),
     ]),
     workSpots: Object.freeze([
-      Object.freeze({ label: 'Posting weather chalk', x: 15.8, z: 35.8 }),
-      Object.freeze({ label: 'Checking north lane', x: 20.0, z: 24.6 }),
-      Object.freeze({ label: 'Walking the square', x: 23.6, z: 35.0 }),
-      Object.freeze({ label: 'Resting on watch porch', x: 20.0, z: 47.4 }),
+      Object.freeze({ label: 'Posting weather chalk', ...pt(15.8, 35.8) }),
+      Object.freeze({ label: 'Checking north lane', ...pt(20.0, 24.6) }),
+      Object.freeze({ label: 'Walking the square', ...pt(23.6, 35.0) }),
+      Object.freeze({ label: 'Resting on watch porch', ...pt(20.0, 47.4) }),
     ]),
     lines: Object.freeze({
-      clear: 'All five cottages accounted for. Good to see clear roads from the ridge.',
+      clear: 'All five cottages accounted for. Good to see the highland tarn from the square.',
       mist: 'Lantern oil is topped off in case the fog closes right over the square.',
       rain: 'Keep your footing on the wet cobbles. I’ll keep the awning lamp lit.',
       storm: 'I’m holding the porch watch with the storm lamp. Everyone else is safe indoors.',
       dawn: 'Just banking the nightwatch lantern. Long quiet stretch from two till four.',
-      dusk: 'Time to light the posts. Night drops fast in this hollow.',
+      dusk: 'Time to light the posts. Night drops fast beside the water.',
       night: 'Lantern’s burning steady. You’re welcome to stand by the brazier till light.',
       logReaction: 'If you’ve read the signal log, keep that carrier frequency off the village square.',
     }),
@@ -492,12 +497,23 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   const circleColliders = [];
 
   const centerY = groundHeight(VILLAGE_CENTER.x, VILLAGE_CENTER.z);
+  let plazaTopY = centerY;
+  for (let i = 0; i < 12; i += 1) {
+    const a = (i / 12) * Math.PI * 2;
+    const sample = groundHeight(VILLAGE_CENTER.x + Math.cos(a) * 8.8, VILLAGE_CENTER.z + Math.sin(a) * 8.8);
+    if (sample > plazaTopY) plazaTopY = sample;
+  }
+  plazaTopY += 0.08;
 
-  // 1. Cobbled village square and stepping flagstones toward each cottage porch.
-  const plaza = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(8.9, 9.5, 0.22, 24)), cobbleMat);
-  plaza.position.set(VILLAGE_CENTER.x, centerY - 0.04, VILLAGE_CENTER.z);
+  // 1. Raised dry-stone village terrace square and stepping flagstones toward each porch.
+  const plaza = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(8.9, 9.6, 1.8, 28)), cobbleMat);
+  plaza.position.set(VILLAGE_CENTER.x, plazaTopY - 0.9, VILLAGE_CENTER.z);
   plaza.receiveShadow = true;
   group.add(plaza);
+  const plazaCurb = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(9.18, 9.65, 1.72, 28)), darkStoneMat);
+  plazaCurb.position.set(VILLAGE_CENTER.x, plazaTopY - 0.92, VILLAGE_CENTER.z);
+  plazaCurb.receiveShadow = true;
+  group.add(plazaCurb);
 
   for (const cottage of VILLAGE_COTTAGES) {
     const steps = 4;
@@ -505,33 +521,38 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
       const t = i / (steps + 1);
       const sx = VILLAGE_CENTER.x + (cottage.doorX - VILLAGE_CENTER.x) * t;
       const sz = VILLAGE_CENTER.z + (cottage.doorZ - VILLAGE_CENTER.z) * t;
-      const sy = groundHeight(sx, sz);
-      const slab = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.74, 0.1, 7)), darkStoneMat);
-      slab.position.set(sx, sy + 0.02, sz);
+      const distC = Math.hypot(sx - VILLAGE_CENTER.x, sz - VILLAGE_CENTER.z);
+      const sy = distC < 8.8 ? plazaTopY - 0.02 : groundHeight(sx, sz) + 0.04;
+      const slab = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.68, 0.78, 0.24, 7)), darkStoneMat);
+      slab.position.set(sx, sy - 0.06, sz);
       slab.rotation.y = (sx + sz) * 0.37;
       slab.receiveShadow = true;
       group.add(slab);
     }
   }
 
-  // 2. Central village hearth / brazier ring.
+  // 2. Central village hearth / brazier ring seated flush on the terrace.
   const hearthGroup = new THREE.Group();
   hearthGroup.name = 'Village hearth brazier';
-  hearthGroup.position.set(VILLAGE_HEARTH.x, centerY, VILLAGE_HEARTH.z);
-  addBox(hearthGroup, unitCyl, darkStoneMat, 0, 0.24, 0, 1.32, 0.72, 1.32);
-  addBox(hearthGroup, unitCyl, coalMat, 0, 0.56, 0, 0.92, 0.22, 0.92, false);
+  hearthGroup.position.set(VILLAGE_HEARTH.x, plazaTopY, VILLAGE_HEARTH.z);
+  addBox(hearthGroup, unitCyl, darkStoneMat, 0, 0.28, 0, 1.32, 0.76, 1.32);
+  addBox(hearthGroup, unitCyl, coalMat, 0, 0.62, 0, 0.92, 0.22, 0.92, false);
   const flameCone = new THREE.Mesh(trackGeo(new THREE.ConeGeometry(0.46, 1.15, 7)), flameMat);
-  flameCone.position.set(0, 1.05, 0);
+  flameCone.position.set(0, 1.1, 0);
   hearthGroup.add(flameCone);
   const hearthLight = new THREE.PointLight(0xffaa52, 2.2, 22, 1.4);
-  hearthLight.position.set(0, 1.85, 0);
+  hearthLight.position.set(0, 1.9, 0);
   hearthGroup.add(hearthLight);
   group.add(hearthGroup);
   circleColliders.push({ x: VILLAGE_HEARTH.x, z: VILLAGE_HEARTH.z, radius: VILLAGE_HEARTH.radius });
 
+  const surfaceY = (x, z) => (
+    Math.hypot(x - VILLAGE_CENTER.x, z - VILLAGE_CENTER.z) <= 9.35 ? plazaTopY : groundHeight(x, z)
+  );
+
   // 3. Four wrought-iron village square lantern posts.
   for (const post of VILLAGE_LANTERNS) {
-    const py = groundHeight(post.x, post.z);
+    const py = surfaceY(post.x, post.z);
     const lanternGroup = new THREE.Group();
     lanternGroup.position.set(post.x, py, post.z);
     addBox(lanternGroup, unitCyl, ironMat, 0, 1.65, 0, 0.075, 3.6, 0.075);
@@ -594,7 +615,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
     const puffs = [];
     for (let p = 0; p < SMOKE_COUNT_PER_CHIMNEY; p += 1) {
       const smokeMat = trackMat(new THREE.MeshBasicMaterial({
-        color: 0xcbd1d0, transparent: true, opacity: 0.28, depthWrite: false,
+        color: 0xd8dad6, transparent: true, opacity: 0.18, depthWrite: false,
       }));
       const puff = new THREE.Mesh(smokeGeo, smokeMat);
       puff.visible = false;
@@ -630,20 +651,31 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
       addBox(cottageGroup, unitBox, darkWoodMat, ox, 1.48, oz, 0.16, 2.52, 0.16);
     }
 
-    // Oak door & glowing windows on front face.
+    // Oak door, mullioned glowing windows, and warm porch lantern.
     if (isZFront) {
       const fz = frontSign * (spec.depth * 0.5 + 0.04);
       addBox(cottageGroup, unitBox, darkWoodMat, 0, 1.32, fz, 1.08, 2.18, 0.1);
-      addBox(cottageGroup, unitBox, winMat, -2.05, 1.9, fz, 0.92, 0.98, 0.08, false);
-      addBox(cottageGroup, unitBox, winMat, 2.05, 1.9, fz, 0.92, 0.98, 0.08, false);
-      // Rear window
-      addBox(cottageGroup, unitBox, winMat, 0, 1.95, -fz, 1.0, 0.95, 0.08, false);
+      addBox(cottageGroup, unitBox, lanternGlassMat, 0.78, 1.98, fz + frontSign * 0.1, 0.14, 0.2, 0.14, false);
+      for (const wx of [-2.05, 2.05]) {
+        addBox(cottageGroup, unitBox, trimMat, wx, 1.9, fz, 1.08, 1.14, 0.06, false);
+        addBox(cottageGroup, unitBox, winMat, wx, 1.9, fz + frontSign * 0.02, 0.9, 0.96, 0.05, false);
+        addBox(cottageGroup, unitBox, trimMat, wx, 1.9, fz + frontSign * 0.05, 0.06, 0.96, 0.04, false);
+        addBox(cottageGroup, unitBox, trimMat, wx, 1.9, fz + frontSign * 0.05, 0.9, 0.06, 0.04, false);
+      }
+      addBox(cottageGroup, unitBox, trimMat, 0, 1.95, -fz, 1.14, 1.1, 0.06, false);
+      addBox(cottageGroup, unitBox, winMat, 0, 1.95, -fz - frontSign * 0.02, 0.98, 0.92, 0.05, false);
     } else {
       const fx = frontSign * (spec.width * 0.5 + 0.04);
       addBox(cottageGroup, unitBox, darkWoodMat, fx, 1.32, 0, 0.1, 2.18, 1.08);
-      addBox(cottageGroup, unitBox, winMat, fx, 1.9, -2.05, 0.08, 0.98, 0.92, false);
-      addBox(cottageGroup, unitBox, winMat, fx, 1.9, 2.05, 0.08, 0.98, 0.92, false);
-      addBox(cottageGroup, unitBox, winMat, -fx, 1.95, 0, 0.08, 0.95, 1.0, false);
+      addBox(cottageGroup, unitBox, lanternGlassMat, fx + frontSign * 0.1, 1.98, 0.78, 0.14, 0.2, 0.14, false);
+      for (const wz of [-2.05, 2.05]) {
+        addBox(cottageGroup, unitBox, trimMat, fx, 1.9, wz, 0.06, 1.14, 1.08, false);
+        addBox(cottageGroup, unitBox, winMat, fx + frontSign * 0.02, 1.9, wz, 0.05, 0.96, 0.9, false);
+        addBox(cottageGroup, unitBox, trimMat, fx + frontSign * 0.05, 1.9, wz, 0.04, 0.96, 0.06, false);
+        addBox(cottageGroup, unitBox, trimMat, fx + frontSign * 0.05, 1.9, wz, 0.04, 0.06, 0.9, false);
+      }
+      addBox(cottageGroup, unitBox, trimMat, -fx, 1.95, 0, 0.06, 1.1, 1.14, false);
+      addBox(cottageGroup, unitBox, winMat, -fx - frontSign * 0.02, 1.95, 0, 0.05, 0.92, 0.98, false);
     }
 
     group.add(cottageGroup);
@@ -708,7 +740,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   circleColliders.push(VILLAGE_PROPS.fishRack);
 
   const boardG = new THREE.Group();
-  boardG.position.set(VILLAGE_PROPS.noticeBoard.x, groundHeight(VILLAGE_PROPS.noticeBoard.x, VILLAGE_PROPS.noticeBoard.z), VILLAGE_PROPS.noticeBoard.z);
+  boardG.position.set(VILLAGE_PROPS.noticeBoard.x, surfaceY(VILLAGE_PROPS.noticeBoard.x, VILLAGE_PROPS.noticeBoard.z), VILLAGE_PROPS.noticeBoard.z);
   boardG.rotation.y = Math.PI / 2;
   addBox(boardG, unitBox, darkWoodMat, -0.55, 0.95, 0, 0.1, 2.0, 0.1);
   addBox(boardG, unitBox, darkWoodMat, 0.55, 0.95, 0, 0.1, 2.0, 0.1);
@@ -721,7 +753,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
   for (const [benchKey, yaw] of [['benchSw', -Math.PI * 0.22], ['benchNe', Math.PI * 0.78]]) {
     const spec = VILLAGE_PROPS[benchKey];
     const bG = new THREE.Group();
-    bG.position.set(spec.x, groundHeight(spec.x, spec.z), spec.z);
+    bG.position.set(spec.x, surfaceY(spec.x, spec.z), spec.z);
     bG.rotation.y = yaw;
     addBox(bG, unitBox, woodMat, 0, 0.48, 0, 1.65, 0.1, 0.52);
     addBox(bG, unitBox, darkWoodMat, -0.68, 0.24, 0, 0.12, 0.48, 0.44);
@@ -739,7 +771,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
       index,
       x: initial.target.x,
       z: initial.target.z,
-      baseY: groundHeight(initial.target.x, initial.target.z) + 0.02,
+      baseY: surfaceY(initial.target.x, initial.target.z) + 0.02,
       heading: Math.atan2(VILLAGE_CENTER.x - initial.target.x, VILLAGE_CENTER.z - initial.target.z),
       walkPhase: index * 1.37,
       activity: initial.activity,
@@ -916,7 +948,7 @@ export function createVillage(scene, groundHeight, { loadModels = true } = {}) {
         const travel = Math.min(dist, plan.speed * step);
         v.x += (dx / dist) * travel;
         v.z += (dz / dist) * travel;
-        v.baseY = groundHeight(v.x, v.z) + 0.02;
+        v.baseY = surfaceY(v.x, v.z) + 0.02;
         const desiredHeading = Math.atan2(dx, dz);
         v.heading += angleDelta(desiredHeading, v.heading) * clamp(step * 4.5, 0, 1);
         v.walkPhase += travel * 3.1;

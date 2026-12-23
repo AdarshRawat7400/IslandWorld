@@ -25,7 +25,7 @@ export const LANDMARK_AUDIO_SOURCES = Object.freeze({
   northJetty: Object.freeze({ x: -65, y: 2, z: -315 }),
   lodgeStove: Object.freeze({ x: -84.6, y: 32, z: 181.8 }),
   gatehouseBrazier: Object.freeze({ x: -55.8, y: 44, z: 98.2 }),
-  villageHearth: Object.freeze({ x: 20, y: 47, z: 35 }),
+  villageHearth: Object.freeze({ x: 10, y: 50, z: -130 }),
   pumpHouse: Object.freeze({ x: 125, y: 34, z: 130 }),
 });
 
