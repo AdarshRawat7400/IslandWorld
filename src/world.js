@@ -9,6 +9,7 @@ import { CLIFF_FALL } from './cliffFall.js';
 import { createInlandLake, isLake, lakeWaterHeight, sculptLakeTerrain } from './inlandLake.js';
 import { createOceanWaveField, OCEAN_WAVE_GLSL } from './oceanWaveField.js';
 import { createWaterNormalTexture } from './waterTextures.js';
+import { createPlanarReflection } from './planarReflection.js';
 import { createDistantIslands } from './distantIslands.js';
 import { createOffshoreLighthouse } from './offshoreLighthouse.js';
 import { MAIN_LIGHTHOUSE_SITE } from './worldSites.js';
@@ -608,7 +609,7 @@ function makeSeaCliffs(renderedTerrainHeight) {
   return mesh;
 }
 
-function makeSea(waveField, renderProfile, waterNormalTexture) {
+function makeSea(waveField, renderProfile, waterNormalTexture, seaReflection, getReflectionToken) {
   const nearHalfSize = 360;
   const uniforms = {
     uTime: { value: 0 },
@@ -627,15 +628,21 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
     uNight: { value: 0 },
     uLightning: { value: 0 },
     uNormalMap: { value: waterNormalTexture },
+    uMirrorMap: { value: seaReflection.texture },
+    uTextureMatrix: { value: seaReflection.textureMatrix },
+    uReflectionMix: { value: 0 },
+    uWaveHeight: { value: 0.85 },
     ...waveField.uniforms,
   };
   const vertexShader = `
       varying vec3 vWorld;
       varying float vCrest;
       varying vec3 vWaveNormal;
+      varying vec4 vMirrorCoord;
       uniform float uTime;
       uniform float uWind;
       uniform float uNear;
+      uniform mat4 uTextureMatrix;
       ${OCEAN_WAVE_GLSL}
       float islandR(vec2 p) {
         float angle = atan(p.y, p.x);
@@ -648,6 +655,9 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
       }
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
+        // Project planar reflection coords onto mean sea level y = 0.055 so both
+        // nearMesh and farMesh sample identically across the 355 m boundary.
+        vMirrorCoord = uTextureMatrix * vec4(world.x, 0.055, world.z, 1.0);
         vCrest = 0.0;
         vWaveNormal = vec3(0.0, 1.0, 0.0);
         if (uNear > 0.5) {
@@ -682,6 +692,7 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
       varying vec3 vWorld;
       varying float vCrest;
       varying vec3 vWaveNormal;
+      varying vec4 vMirrorCoord;
       uniform float uTime;
       uniform float uWind;
       uniform float uNear;
@@ -699,6 +710,9 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
       uniform float uNight;
       uniform float uLightning;
       uniform sampler2D uNormalMap;
+      uniform sampler2D uMirrorMap;
+      uniform float uReflectionMix;
+      uniform float uWaveHeight;
 
       vec2 sampleSeaDetail(vec2 xz, float camDist) {
         float speed = 0.018 + uWind * 0.024;
@@ -715,7 +729,7 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
 
         float midFade = 1.0 - smoothstep(140.0, 950.0, camDist);
         float fineFade = 1.0 - smoothstep(45.0, 290.0, camDist);
-        float chop = mix(0.42, 1.08, clamp(uWind * 0.55, 0.0, 1.0)) + uRain * 0.22;
+        float chop = mix(0.62, 1.24, clamp(uWind * 0.55, 0.0, 1.0)) + uRain * 0.22;
 
         return (n0 * 0.40 + n1 * (0.30 + 0.12 * midFade)
           + n2 * (0.28 * midFade + 0.07)
@@ -765,7 +779,25 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
         vec3 skyReflection = mix(uFog, overhead, pow(elev, 0.46));
         skyReflection += vec3(0.32, 0.38, 0.46) * uLightning * 0.65;
 
-        vec3 color = mix(bodyColor, skyReflection, clamp(fresnel * 0.76, 0.08, 0.78));
+        // Real-time planar reflection of lighthouse, cliffs, piers, boats, clouds,
+        // and beacon beams. Attenuate gently in heavy swells and extreme distance
+        // so tall 3.45 m storm waves never appear warped against y = 0.055.
+        vec3 reflection = skyReflection;
+        if (uReflectionMix > 0.005) {
+          float distFade = 1.0 - smoothstep(420.0, 1450.0, distanceFromCamera);
+          float stormFade = 1.0 - smoothstep(0.95, 2.55, uWaveHeight);
+          float planarMix = clamp(uReflectionMix * distFade * (0.30 + 0.70 * stormFade), 0.0, 0.92);
+          float distScale = 0.015 + 0.85 / max(distanceFromCamera, 16.0);
+          float waveWarp = mix(0.32, 0.62, clamp(uWind * 0.55, 0.0, 1.0)) + uRain * 0.14;
+          vec2 mirrorUv = vMirrorCoord.xy / max(vMirrorCoord.w, 0.0001);
+          vec2 distortion = normal.xz * distScale * waveWarp;
+          vec2 sampleUv = clamp(mirrorUv + distortion, vec2(0.004), vec2(0.996));
+          vec3 planarColor = texture2D(uMirrorMap, sampleUv).rgb;
+          planarColor *= mix(0.76, 0.94, clamp(1.0 - elev * 0.4, 0.0, 1.0));
+          reflection = mix(skyReflection, planarColor, planarMix);
+        }
+
+        vec3 color = mix(bodyColor, reflection, clamp(fresnel * 0.80, 0.08, 0.82));
 
         // Dual-lobe sun/moon specular glint across capillary wave normals.
         vec3 halfVec = normalize(lightDir + viewDirection);
@@ -801,16 +833,22 @@ function makeSea(waveField, renderProfile, waterNormalTexture) {
     side: THREE.DoubleSide,
     depthWrite: true,
   });
+  const onBeforeSeaRender = (renderer, scene, camera) => {
+    const rendered = seaReflection.render(renderer, scene, camera, getReflectionToken());
+    uniforms.uReflectionMix.value = rendered ? 1 : 0;
+  };
   const farMesh = new THREE.Mesh(new THREE.PlaneGeometry(7000, 7000, 70, 70), makeMaterial(false));
   farMesh.rotation.x = -Math.PI / 2;
   farMesh.position.y = 0.045;
   farMesh.name = 'Distant open sea';
+  farMesh.onBeforeRender = onBeforeSeaRender;
   const segments = renderProfile.tier === 'desktop' ? 200 : 120;
   const nearMesh = new THREE.Mesh(new THREE.PlaneGeometry(nearHalfSize * 2, nearHalfSize * 2, segments, segments), makeMaterial(true));
   nearMesh.rotation.x = -Math.PI / 2;
   nearMesh.position.y = 0.055;
   nearMesh.name = 'Moving nearshore swells';
   nearMesh.frustumCulled = false;
+  nearMesh.onBeforeRender = onBeforeSeaRender;
   return { mesh: farMesh, nearMesh, uniforms, nearHalfSize };
 }
 
@@ -837,7 +875,7 @@ function sampleSeaNormal(x, z, time, cameraX, cameraZ, waveField) {
   return waveField.normalAt(x, z, time, attenuation);
 }
 
-function makeShorelineFoam() {
+function makeShorelineFoam(waterNormalTexture) {
   const segments = 512;
   const positions = new Float32Array((segments + 1) * 2 * 3);
   const uvs = new Float32Array((segments + 1) * 2 * 2);
@@ -877,6 +915,7 @@ function makeShorelineFoam() {
     uTime: { value: 0 }, uWind: { value: 0.3 },
     uFog: { value: new THREE.Color(WEATHER.mist.fog) },
     uFogDensity: { value: WEATHER.mist.fogDensity },
+    uNormalMap: { value: waterNormalTexture },
   };
   const material = new THREE.ShaderMaterial({
     uniforms,
@@ -904,22 +943,24 @@ function makeShorelineFoam() {
       uniform float uWind;
       uniform vec3 uFog;
       uniform float uFogDensity;
+      uniform sampler2D uNormalMap;
       void main() {
-        float breakup = 0.55 + 0.45 * sin(vUv.x * 537.0 + uTime * 0.41)
-          * sin(vUv.x * 211.0 - uTime * 0.27);
-        // Crest bands travel from open water toward the rock face. At a high
-        // cliff the last band bursts into a short, brighter impact wash.
-        float breaker = pow(max(0.0, sin(vUv.y * 16.0 + uTime * (0.95 + uWind * 0.29)
-          + vUv.x * 31.0)), 8.0);
-        float impact = pow(max(0.0, sin(uTime * (1.15 + uWind * 0.25)
-          + vUv.x * 76.0)), 7.0) * pow(1.0 - vUv.y, 4.0) * vCliff;
-        float spentFoam = pow(1.0 - vUv.y, 2.1) * (0.1 + 0.16 * breakup);
-        float alpha = (spentFoam + breaker * (0.24 + 0.19 * uWind)
-          + impact * (0.12 + 0.25 * uWind)) * breakup;
-        alpha *= 1.0 - smoothstep(0.82, 1.0, vUv.y);
+        float nA = texture2D(uNormalMap, vWorld.xz * 0.048 + vec2(uTime * 0.016, -uTime * 0.012)).r;
+        float nB = texture2D(uNormalMap, vWorld.xz * 0.145 - vec2(uTime * 0.024, uTime * 0.019)).r;
+        float lace = smoothstep(0.28, 0.78, nA * 0.58 + nB * 0.42);
+        // Warp breaker distance organically so shoreline surf never forms straight lines.
+        float warpY = vUv.y + (nA - 0.5) * 0.34 + (nB - 0.5) * 0.14;
+        float breaker = pow(max(0.0, sin(warpY * 13.0 + uTime * (0.85 + uWind * 0.25)
+          + nA * 5.2)), 4.5) * (0.45 + 0.55 * lace);
+        float impact = smoothstep(0.32, 0.85, nB + (1.0 - vUv.y) * 0.45)
+          * pow(max(0.0, 1.0 - warpY), 2.8) * (0.35 + 0.65 * vCliff);
+        float spentFoam = pow(max(0.0, 1.0 - warpY), 2.2) * (0.08 + 0.24 * lace);
+        float alpha = (spentFoam + breaker * (0.20 + 0.20 * uWind)
+          + impact * (0.14 + 0.24 * uWind)) * (0.35 + 0.65 * lace);
+        alpha *= 1.0 - smoothstep(0.72, 1.0, vUv.y);
         float distanceFromCamera = distance(cameraPosition, vWorld);
         alpha *= exp(-pow(distanceFromCamera * uFogDensity, 2.0));
-        gl_FragColor = vec4(mix(vec3(0.83, 0.91, 0.89), uFog, 0.14), clamp(alpha, 0.0, 0.78));
+        gl_FragColor = vec4(mix(vec3(0.82, 0.89, 0.89), uFog, 0.16), clamp(alpha, 0.0, 0.65));
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }
@@ -973,8 +1014,23 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
   const cliffs = makeSeaCliffs(renderedTerrainHeight);
   const oceanWaves = createOceanWaveField();
   const sharedWaterNormals = createWaterNormalTexture(256);
-  const sea = makeSea(oceanWaves, renderProfile, sharedWaterNormals);
-  const surf = makeShorelineFoam();
+  const seaReflectionEnabled = renderProfile.tier !== 'mobile-constrained';
+  const seaReflectionSize = renderProfile.tier === 'desktop' ? 512 : 256;
+  const seaReflection = createPlanarReflection({
+    waterY: 0.055,
+    textureSize: seaReflectionSize,
+    clipBias: 0.004,
+    enabled: seaReflectionEnabled,
+  });
+  let reflectionToken = 0;
+  const sea = makeSea(
+    oceanWaves,
+    renderProfile,
+    sharedWaterNormals,
+    seaReflection,
+    () => reflectionToken,
+  );
+  const surf = makeShorelineFoam(sharedWaterNormals);
   const inlandLake = createInlandLake({
     renderProfile,
     normalTexture: sharedWaterNormals,
@@ -1038,6 +1094,9 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
 
   const rainData = createGpuRain();
   scene.add(rainData.mesh);
+  seaReflection.setHiddenObjects([
+    sea.mesh, sea.nearMesh, surf.mesh, inlandLake.mesh, rainData.mesh,
+  ]);
   let indoors = false;
   let mode = 'mist';
   let blend = 1;
@@ -1279,6 +1338,8 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
       if (celestial?.sunDirection) lakeLightDir.copy(celestial.sunDirection);
       else lakeLightDir.set(-0.32, 0.84, -0.43).normalize();
     }
+    reflectionToken += 1;
+    sea.uniforms.uWaveHeight.value = oceanWaves.significantWaveHeight;
     sea.uniforms.uSunColor.value.copy(lakeLightColor);
     sea.uniforms.uRain.value = precipitation;
     sea.uniforms.uNight.value = night;
@@ -1321,6 +1382,7 @@ export function createWorld(scene, camera, { renderProfile = DESKTOP_RENDER_PROF
 
   function dispose() {
     inlandLake.dispose();
+    seaReflection.dispose();
     sea.mesh.geometry.dispose();
     sea.mesh.material.dispose();
     sea.nearMesh.geometry.dispose();

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Water } from 'three/addons/objects/Water.js';
 import { createWaterNormalTexture } from './waterTextures.js';
+import { isRenderingPlanarReflection, withPlanarReflectionGuard } from './planarReflection.js';
 
 // A highland tarn in the open ground between the prison and west coast road.
 // Its entire graded bank stays clear of the authored trails and structures.
@@ -434,6 +435,7 @@ export function createInlandLake({
   const camPos = new THREE.Vector3();
 
   water.onBeforeRender = function renderLakeReflection(renderer, scene, camera, ...rest) {
+    if (isRenderingPlanarReflection()) return;
     camPos.setFromMatrixPosition(camera.matrixWorld);
     const dist = camPos.distanceTo(lakeCenter);
     if (dist > LAKE_REFLECTION_MAX_DISTANCE || camPos.y <= WATER_SURFACE_Y) {
@@ -451,7 +453,9 @@ export function createInlandLake({
     material.uniforms.uReflectionMix.value = 1 - smooth(
       LAKE_REFLECTION_FADE_START, LAKE_REFLECTION_MAX_DISTANCE, dist,
     );
-    baseOnBeforeRender.call(this, renderer, scene, camera, ...rest);
+    withPlanarReflectionGuard(() => {
+      baseOnBeforeRender.call(this, renderer, scene, camera, ...rest);
+    });
   };
 
   function updateAtmosphere({
