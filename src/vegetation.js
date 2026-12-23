@@ -293,12 +293,14 @@ function addWindSweptGrass(scene, surface, grassQuality, grassDensityMultiplier,
       nearest: (x, z) => ({ distance: grassPathDistance(surface, x, z) }),
     },
   };
-  const clearings = SITES.filter((site) => ['building', 'landing', 'hatch', 'vantage', 'lighthouse'].includes(site.kind))
+  const clearings = SITES.filter((site) => ['building', 'landing', 'hatch', 'vantage', 'lighthouse', 'village'].includes(site.kind))
     .map((site) => ({
       x: site.x, z: site.z,
-      radius: (site.scale ? Math.max(...site.scale) * 0.55 : 5)
-        + (site.kind === 'building' ? 9 : 6),
-      hardness: 0.78,
+      radius: site.kind === 'village'
+        ? 30
+        : (site.scale ? Math.max(...site.scale) * 0.55 : 5)
+          + (site.kind === 'building' ? 9 : 6),
+      hardness: site.kind === 'village' ? 0.65 : 0.78,
     }));
   // Small authored gaps keep existing footpaths and lookout spots readable.
   for (const [x, z] of SMALL_CLEARINGS) {

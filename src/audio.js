@@ -25,6 +25,7 @@ export const LANDMARK_AUDIO_SOURCES = Object.freeze({
   northJetty: Object.freeze({ x: -65, y: 2, z: -315 }),
   lodgeStove: Object.freeze({ x: -84.6, y: 32, z: 181.8 }),
   gatehouseBrazier: Object.freeze({ x: -55.8, y: 44, z: 98.2 }),
+  villageHearth: Object.freeze({ x: 20, y: 47, z: 35 }),
   pumpHouse: Object.freeze({ x: 125, y: 34, z: 130 }),
 });
 
@@ -362,11 +363,16 @@ export function createAudio() {
     if (elapsed > nextFireCrackleAt && Number.isFinite(lastListenerX) && Number.isFinite(lastListenerZ)) {
       const stove = LANDMARK_AUDIO_SOURCES.lodgeStove;
       const brazier = LANDMARK_AUDIO_SOURCES.gatehouseBrazier;
+      const village = LANDMARK_AUDIO_SOURCES.villageHearth;
       const dStove = Math.hypot(lastListenerX - stove.x, lastListenerZ - stove.z);
       const dBrazier = Math.hypot(lastListenerX - brazier.x, lastListenerZ - brazier.z);
-      const nearest = dStove <= dBrazier ? { pos: stove, dist: dStove } : { pos: brazier, dist: dBrazier };
-      if (nearest.dist < 16) {
-        playFireCrackle(nearest.pos, clamp(1 - nearest.dist / 16, 0.15, 1));
+      const dVillage = Math.hypot(lastListenerX - village.x, lastListenerZ - village.z);
+      let nearestPos = stove;
+      let nearestDist = dStove;
+      if (dBrazier < nearestDist) { nearestPos = brazier; nearestDist = dBrazier; }
+      if (dVillage < nearestDist) { nearestPos = village; nearestDist = dVillage; }
+      if (nearestDist < 18) {
+        playFireCrackle(nearestPos, clamp(1 - nearestDist / 18, 0.15, 1));
         nextFireCrackleAt = elapsed + 0.42 + Math.random() * 0.85;
       } else {
         nextFireCrackleAt = elapsed + 1.2;

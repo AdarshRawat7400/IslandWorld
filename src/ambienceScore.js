@@ -21,6 +21,7 @@ const SITE_TENSION = Object.freeze({
   east_ridge: 0.52,
   north_jetty: 0.58,
   lake: 0.42,
+  village: 0.34,
   lodge: 0.36,
   landing: 0.46,
 });

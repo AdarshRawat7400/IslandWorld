@@ -38,6 +38,7 @@ import {
   DEFAULT_VISUAL_MOOD,
 } from './atmosphereMood.js';
 import { createAtmosphereVisuals } from './atmosphereVisuals.js';
+import { createVillage, pickVillagerLine, VILLAGE_COTTAGES, VILLAGE_CENTER } from './village.js';
 import { createHudCache } from './hudCache.js';
 import { createDroneView } from './droneView.js';
 import { createCinematicCapture } from './cinematicCapture.js';
@@ -176,6 +177,7 @@ const roads = createRoads(scene, world.terrainHeight);
 const dressing = createSetDressing(scene, world.terrainHeight);
 const ancillary = createAncillaryBuildings(scene, world.terrainHeight, SITES);
 const pumpInterior = createPumpInterior(scene, world.terrainHeight, siteById.pump);
+const village = createVillage(scene, world.terrainHeight, { loadModels: true });
 const harborProps = createHarborProps(scene, {
   groundHeight: structures.playerGroundHeight,
   pierHeight: structures.playerGroundHeight,
@@ -187,7 +189,8 @@ const harborProps = createHarborProps(scene, {
     && !circlesBlock(x, z, radius, world.natureObstacles)
     && !SITES.some((site) => buildingWallBlocks(site, x, z, radius))
     && !dressing.collides(x, z, radius)
-    && !ancillary.blocksMove(x, z, radius),
+    && !ancillary.blocksMove(x, z, radius)
+    && !village.blocksMove(x, z, radius),
 });
 const driving = createDriving(dressing.vehicles, world.terrainHeight, { onRoad: isRoad });
 const prisonPopulation = createPrisonPopulation(scene, world.terrainHeight);
@@ -202,6 +205,7 @@ const windSpray = createWindSpray(scene, camera, world.coastalRadius,
 const shelterRects = [
   ...roofRectangles(SITES),
   ...ancillary.shelters,
+  ...village.shelters,
   ...dressing.shelters.map((roof) => ({
     x: roof.x, z: roof.z, halfWidth: roof.width / 2, halfDepth: roof.depth / 2,
   })),
@@ -223,6 +227,7 @@ const fauna = createFauna(scene, world.terrainHeight, {
   isBlocked: (x, z, radius) => world.isLake(x, z, radius + 2)
     || circlesBlock(x, z, radius, world.natureObstacles)
     || dressing.collides(x, z, radius) || ancillary.blocksMove(x, z, radius)
+    || village.blocksMove(x, z, radius)
     || harborProps.collides(x, z, radius) || islandLamps?.collides(x, z, radius),
 });
 const sound = createAudio();
@@ -341,6 +346,7 @@ function canStandAt(x, z, checkPeople = true, fromX = null, fromZ = null) {
   if (islandLamps?.collides(x, z, PLAYER_RADIUS)) return false;
   if (ancillary.blocksMove(x, z, PLAYER_RADIUS)) return false;
   if (pumpInterior.blocksMove(x, z, PLAYER_RADIUS)) return false;
+  if (village.blocksMove(x, z, PLAYER_RADIUS)) return false;
   if (radioFurnitureBlocks(siteById.radio, x, z, PLAYER_RADIUS)
     && (fromX === null || radioFurnitureBlocksMoveFrom(siteById.radio,
       fromX, fromZ, x, z, PLAYER_RADIUS))) return false;
@@ -350,6 +356,7 @@ function canStandAt(x, z, checkPeople = true, fromX = null, fromZ = null) {
   if (ambientTraffic?.collides(x, z, PLAYER_RADIUS)) return false;
   if (checkPeople && prisonPopulation.collides(x, z, PLAYER_RADIUS)) return false;
   if (checkPeople && residents?.collides(x, z, PLAYER_RADIUS)) return false;
+  if (checkPeople && village.collides(x, z, PLAYER_RADIUS)) return false;
   return true;
 }
 
@@ -359,6 +366,7 @@ function canPlaceVehicle(x, z, vehicle, radius = 0.42, ignoreAmbient = false) {
   if (SITES.some((site) => buildingWallBlocks(site, x, z, radius))) return false;
   if (circlesBlock(x, z, radius, world.natureObstacles)) return false;
   if (ancillary.blocksMove(x, z, radius) || pumpInterior.blocksMove(x, z, radius)) return false;
+  if (village.blocksMove(x, z, radius)) return false;
   if (dressing.collides(x, z, radius, vehicle?.id)) return false;
   if (harborProps.collides(x, z, radius)) return false;
   if (islandLamps?.collides(x, z, radius)) return false;
@@ -381,6 +389,7 @@ residents = createIslandResidents(scene, structures.playerGroundHeight, {
       && !harborProps.collides(x, z, radius)
       && !ancillary.blocksMove(x, z, radius)
       && !pumpInterior.blocksMove(x, z, radius)
+      && !village.blocksMove(x, z, radius)
       && !prisonPopulation.collides(x, z, radius);
   },
   isRoad,
@@ -398,6 +407,7 @@ islandLamps = createIslandLamps(scene, {
     && !harborProps.collides(x, z, radius + 0.4)
     && !ancillary.blocksMove(x, z, radius + 0.4)
     && !pumpInterior.blocksMove(x, z, radius + 0.4)
+    && !village.blocksMove(x, z, radius + 2.0)
     && !prisonPopulation.collides(x, z, radius + 0.6)
     && !residents.collides(x, z, radius + 0.6),
 });
@@ -704,7 +714,18 @@ function mapSvg() {
   const roadsSvg = ROAD_ROUTES.map((route) => `<polyline points="${route.points.map(([x,z]) =>
     `${mapX(x)},${mapY(z)}`).join(' ')}" fill="none" stroke="#c2aa83" stroke-width="1.8" opacity=".72"/>`).join('');
   const escapeAttr = (text) => String(text).replace(/"/g, '&quot;');
-  const sitesSvg = SITES.filter((site) => !['headland_stake', 'tunnel'].includes(site.id))
+  const villageSvg = `<g data-pin-label="Greywake Village" data-pin-x="${VILLAGE_CENTER.x}" data-pin-z="${VILLAGE_CENTER.z}">`
+    + `<circle cx="${mapX(VILLAGE_CENTER.x)}" cy="${mapY(VILLAGE_CENTER.z)}" r="16" fill="#d8b87f" fill-opacity=".11" stroke="#dfc38e" stroke-opacity=".42" stroke-width="1" stroke-dasharray="2 2"/>`
+    + VILLAGE_COTTAGES.map((c) => {
+      const w = (c.width / 800 * 500).toFixed(1);
+      const h = (c.depth / 800 * 500).toFixed(1);
+      const cx = (Number(mapX(c.x)) - Number(w) / 2).toFixed(1);
+      const cy = (Number(mapY(c.z)) - Number(h) / 2).toFixed(1);
+      return `<rect x="${cx}" y="${cy}" width="${w}" height="${h}" fill="#d6b47c" stroke="#18272b" stroke-width="0.7" opacity=".92"/>`;
+    }).join('')
+    + `<circle cx="${mapX(VILLAGE_CENTER.x)}" cy="${mapY(VILLAGE_CENTER.z)}" r="2.2" fill="#ffad55"/>`
+    + `<text x="${Number(mapX(VILLAGE_CENTER.x))}" y="${Number(mapY(VILLAGE_CENTER.z)) - 19}" text-anchor="middle" fill="#f3dfb4" font-size="8.2" font-weight="600">Greywake Village</text></g>`;
+  const sitesSvg = SITES.filter((site) => !['headland_stake', 'tunnel', 'village'].includes(site.id))
     .map((site) => `<g data-pin-label="${escapeAttr(site.name)}" data-pin-x="${site.x}" data-pin-z="${site.z}"><circle cx="${mapX(site.x)}" cy="${mapY(site.z)}" r="7" fill="transparent"/><circle cx="${mapX(site.x)}" cy="${mapY(site.z)}" r="3.4" fill="#e7d7ac" opacity=".82"/><text x="${Number(mapX(site.x))+7}" y="${Number(mapY(site.z))+3}" fill="#e6eae0" font-size="8">${site.name}</text></g>`).join('');
   const logsSvg = fieldLogs.logs.map((log) => {
     const read = fieldLogs.has(log.id);
@@ -724,7 +745,7 @@ function mapSvg() {
   const playerArrow = `<g transform="translate(${px},${py}) rotate(${heading})">
     <path d="M0-11 L7 8 L0 4 L-7 8 Z" fill="#fff4c5" stroke="#102128" stroke-width="1.6"/>
   </g>`;
-  return `<svg viewBox="0 0 500 500" role="img" aria-label="Greywake Island nautical survey chart">${gridLines}<path d="M75 70 Q235 15 379 74 Q488 173 427 375 Q341 489 153 450 Q24 394 41 233 Q39 116 75 70Z" fill="#324b43" stroke="#b4c2aa" stroke-width="2.5"/><path d="M98 92 Q232 45 358 95 Q456 179 401 354 Q326 456 168 424 Q58 377 73 236 Q71 131 98 92Z" fill="none" stroke="#9db2a3" stroke-opacity=".26" stroke-dasharray="3 4"/>${lakeSvg}${roadsSvg}${pinSvg}${sitesSvg}${logsSvg}${playerArrow}${compassRose}</svg>`;
+  return `<svg viewBox="0 0 500 500" role="img" aria-label="Greywake Island nautical survey chart">${gridLines}<path d="M75 70 Q235 15 379 74 Q488 173 427 375 Q341 489 153 450 Q24 394 41 233 Q39 116 75 70Z" fill="#324b43" stroke="#b4c2aa" stroke-width="2.5"/><path d="M98 92 Q232 45 358 95 Q456 179 401 354 Q326 456 168 424 Q58 377 73 236 Q71 131 98 92Z" fill="none" stroke="#9db2a3" stroke-opacity=".26" stroke-dasharray="3 4"/>${lakeSvg}${roadsSvg}${villageSvg}${pinSvg}${sitesSvg}${logsSvg}${playerArrow}${compassRose}</svg>`;
 }
 function refreshMapView() {
   const weather = currentWeather();
@@ -961,11 +982,13 @@ function nearbyInteraction() {
   const pickup = lootWorld.nearby(player.x, player.z, 2.7);
   const fieldLog = fieldLogs.nearby(player.x, player.z, 3.2);
   const islander = residents.nearestPerson(player.x, player.z);
+  const villager = village.nearestPerson(player.x, player.z);
   const prison = prisonPopulation.nearestPerson(player.x, player.z);
   const closest = [
     pickup && { kind: 'loot', item: pickup.item, distance: pickup.distance },
     fieldLog && { kind: 'log', log: fieldLog.log, distance: fieldLog.distance },
     islander && { kind: 'resident', person: islander, distance: islander.distance },
+    villager && { kind: 'villager', person: villager, distance: villager.distance },
     prison && { kind: 'prison', person: prison, distance: prison.distance },
   ].filter(Boolean).sort((a, b) => a.distance - b.distance)[0];
   // A closer vehicle keeps its established E action when someone stands by it.
@@ -1084,6 +1107,20 @@ function interact() {
       pickupLoot(nearby.item);
     } else if (nearby?.kind === 'log') {
       openFieldLog(nearby.log);
+    } else if (nearby?.kind === 'villager') {
+      const climateNow = weatherClock.sample(elapsed, {
+        weatherOverride: weatherSelect.value, timeOverride: timeSelect.value,
+      });
+      const line = pickVillagerLine(nearby.person, {
+        weather: currentWeather(),
+        hour: climateNow.hour,
+        night: climateNow.night > 0.45,
+        discoveredLogs: fieldLogs.discovered,
+      });
+      const subtitleRole = nearby.person.activityLabel
+        ? `${nearby.person.role} · ${nearby.person.activityLabel}`
+        : nearby.person.role;
+      showDialogue(nearby.person.name, subtitleRole, line, 6800);
     } else if (nearby?.person) {
       const climateNow = weatherClock.sample(elapsed, {
         weatherOverride: weatherSelect.value, timeOverride: timeSelect.value,
@@ -2453,6 +2490,7 @@ renderer.domElement.addEventListener('webglcontextrestored', () => {
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) return;
   atmosphereVisuals.dispose();
+  village.dispose();
   fieldLogs.dispose();
   ambienceScore.dispose();
   music.dispose();
@@ -2759,6 +2797,11 @@ function frame(now) {
   residents.update(ambientElapsed, { dt: inputDt, cameraX: camera.position.x,
     cameraZ: camera.position.z, playerX: player.x, playerZ: player.z,
     windDirection: climate.windDirection, windSpeed: climate.windSpeed });
+  village.update(inputDt, elapsed, {
+    weather, climate,
+    cameraX: camera.position.x, cameraZ: camera.position.z,
+    playerX: player.x, playerZ: player.z,
+  });
   const faunaCue = fauna.update(inputDt, roomState.room ? elapsed : ambientElapsed, weather,
     { playerX: camera.position.x, playerZ: camera.position.z,
       indoors: sheltered, multiplayer: Boolean(roomState.room) });
@@ -2917,7 +2960,10 @@ function frame(now) {
   else if (nearby?.kind === 'vehicle') hudCache.setText('interaction', `E · DRIVE ${nearby.vehicle.type.toUpperCase()}`);
   else if (nearby?.kind === 'loot') hudCache.setText('interaction', `E · PICK UP ${nearby.item.label.toUpperCase()}`);
   else if (nearby?.kind === 'log') hudCache.setText('interaction', `E · READ ${nearby.log.title.toUpperCase()}`);
-  else if (nearby?.person) hudCache.setText('interaction', `E · TALK TO ${nearby.person.name.toUpperCase()} · ${nearby.person.role.toUpperCase()}`);
+  else if (nearby?.kind === 'villager') {
+    const tag = nearby.person.activityLabel ? ` · ${nearby.person.activityLabel.toUpperCase()}` : '';
+    hudCache.setText('interaction', `E · TALK TO ${nearby.person.name.toUpperCase()} · ${nearby.person.role.toUpperCase()}${tag}`);
+  } else if (nearby?.person) hudCache.setText('interaction', `E · TALK TO ${nearby.person.name.toUpperCase()} · ${nearby.person.role.toUpperCase()}`);
   if (touchEnabled && started && !anyOverlayOpen) refreshTouchUi();
   if (now >= toastUntil) hudCache.setHidden('toast', true);
   if (now >= dialogueUntil) hudCache.setHidden('dialogue-bar', true);
